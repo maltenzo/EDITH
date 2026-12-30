@@ -1,0 +1,21 @@
+# Nextflow
+work/
+.nextflow/
+.nextflow.log*
+results/
+null/
+# nf-test
+.nf-test/
+.nf-test.log
+# Containers
+*.sif
+# Python
+__pycache__/
+.venv/
+# Data (never commit)
+*.h5ad
+*.parquet
+# Editors / OS
+.DS_Store
+.vscode/
+.idea/
