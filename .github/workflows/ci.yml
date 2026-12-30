@@ -55,6 +55,7 @@ jobs:
         with:
           name: nextflow-logs
           path: ${{ runner.temp }}/.nextflow.log*
+          include-hidden-files: true  # .nextflow.log* are dotfiles, skipped by default
           retention-days: 7
 
   nf-test:
