@@ -67,10 +67,9 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
    crediting scPolASeq, and keep a header in each copied file with the source path and commit (`8766bd5`).
    Optionally ask the author to add a license to scPolASeq so the terms are explicit.
    *Done when:* `NOTICE` in this repo; policy in `docs/decisions.md`.
-2. **[decision] How the pipeline gets `deconv`.** Resolved: the package is public at `maltenzo/deconv` (MIT),
-   without the thesis experiments. Remaining: decide whether `maltenzo/deconv` is the single source of truth for
-   the package (the private thesis repo then depends on it), and tag `v0.1.0` (see #11).
-   *Done when:* one source of truth for the package, documented in `docs/decisions.md`.
+2. **[decision] How the pipeline gets `deconv`.** Decided in ADR-0002: `maltenzo/deconv` (MIT, English API) is the
+   only copy of the package; the private thesis repo depends on it by tag. `v0.1.0` released 2026-12-30.
+   *Done when:* the thesis repo installs `deconv` from the tag and no longer carries its own copy.
 3. **[decision] Target machine: deepthought.** A single shared server (16 threads, 124 GB, Apptainer 1.4.5, Java
    21, internet; no SLURM, local executor), the same one scPolASeq uses. Remaining: pinned Nextflow install,
    resource caps that leave room for other users, `workDir`/SIF cache and cleanup (`/scratch` is 82 % full).
@@ -96,7 +95,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
    combinations up front instead of failing.
 10. **Benchmarks as files.** A `Benchmark` can be written/read from disk (bulk + ground-truth table + kind), so
     `EVALUATE` can run per benchmark.
-11. **Release and image.** Tag `deconv v0.1.0`; build the image from `container/deconv.def` (or a Dockerfile)
+11. **Release and image.** Tag `deconv v0.2.0`; build the image from `container/deconv.def` (or a Dockerfile)
     in CI; publish to ghcr.io; record the digest. *Done when:* `apptainer exec docker://ghcr.io/...@sha256:...
     deconv --version` works on deepthought.
 
