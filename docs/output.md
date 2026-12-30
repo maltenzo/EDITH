@@ -9,7 +9,7 @@ not published.
 <outdir>/
 ├── fractions/
 │   ├── fractions.tsv                 all estimates, long: bulk_id, sample, method, cell_type, fraction
-│   ├── methods_status.tsv            every (bulk × method): ok, or skipped and why
+│   ├── methods_status.tsv            every (bulk × method): ok, skipped or failed, and why
 │   └── <bulk_id>/
 │       ├── <bulk_id>.<method>.fractions.tsv   wide: cell_type × samples
 │       └── <bulk_id>.<method>.info.json       method parameters, genes used, deconv version, run time

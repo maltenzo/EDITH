@@ -53,17 +53,23 @@ RNA per cell, and converting between them assumes the bulk's RNA per cell matche
 
 ### Exit codes of `deconv` subcommands
 
-| Code | Meaning |
-|---|---|
-| 0 | done |
-| 2 | bad input (missing column, no shared genes, wrong format) |
-| 3 | method not applicable to this input (needs cells, needs ≥ 2 reference samples…) |
-| 4 | the method failed while running |
+| Code | Meaning | What the process does |
+|---|---|---|
+| 0 | done | continues |
+| 2 | bad input (missing column, no shared genes, wrong format) | the run stops: the input must be fixed |
+| 3 | method not applicable to this input (needs cells, needs ≥ 2 reference samples…) | records `skipped` and continues |
+| 4 | the method failed while running | records `failed` and continues |
 
-**Any non-zero code stops the run** (**D3**). The codes exist so the error message says which kind of problem it is.
-Combinations that can't work are not attempted: before `DECONVOLVE` and `EVALUATE`, the pipeline drops them using
-the requirements in `deconv methods --json` (#9) and records each one as `skipped`, with the reason. Code 3 therefore
-means the registry and the method disagree, which is a bug in `deconv`.
+Only `DECONVOLVE` and `EVALUATE` record codes 3 and 4 and go on; every other process stops the run on any non-zero
+code. A method that fails on one bulk does not stop the others, and **the run still ends successfully** (**D3**).
+To keep failures visible:
+- `fractions/methods_status.tsv` and the report list every pair that was skipped or failed, with the reason;
+- when the run ends, Nextflow prints a warning with the number of skipped and failed pairs and the path of
+  `methods_status.tsv`.
+
+Combinations known to be impossible are not even attempted. Before `DECONVOLVE` and `EVALUATE`, the pipeline drops
+them using the requirements in `deconv methods --json` (#9) and records each one as `skipped`, with the reason.
+Retries for resource errors (exit codes 130–145, `conf/base.config`) happen before a task counts as failed.
 
 ## The DAG
 
@@ -74,7 +80,7 @@ reference.h5ad ─┤                                                      ▼
                          │                                            │
                          └─▶ SIMULATE_BENCHMARKS (opt) ───────────────┤
                                                                       ▼
-                         MERGE_FRACTIONS ◀──────────── fractions + skipped pairs
+                         MERGE_FRACTIONS ◀─────────────── fractions + status
                                 │
                  EVALUATE (opt, per benchmark) ──▶ MERGE_METRICS ──▶ PLOT (opt) ──▶ REPORT
                                                                       │
@@ -196,7 +202,7 @@ Simulated bulks already use the reference's gene IDs, so they skip `PREPARE_BULK
 ### DECONVOLVE (#15)
 
 One task per (method × bulk). Before tasks are created, impossible pairs are dropped using `deconv methods --json`
-and recorded as `skipped`, with the reason. A task that fails stops the run (**D3**).
+and recorded as `skipped`, with the reason. A pair that fails is recorded as `failed`, and the run goes on (**D3**).
 
 **Inputs**
 - `tuple val(meta), path(bulk), path(reference), val(method), val(method_params)`. `reference` is the benchmark's
@@ -208,6 +214,8 @@ and recorded as `skipped`, with the reason. A task that fails stops the run (**D
 - `info` → `${meta.id}.${meta.method}.info.json`: the method's parameters, `n_genes`, the `deconv` version,
   run time, and everything in `info_` that is JSON-serialisable. Large tables (for example metacell `weights`) go in
   `${meta.id}.${meta.method}.weights.parquet` (**D5**).
+- `status` → `${meta.id}.${meta.method}.status.json`: `{bulk_id, method, status: ok|skipped|failed, message}`.
+  It is always written. On `skipped` or `failed` there is no fractions file and no info file.
 
 **Command** `deconv run --method <name> --params params.json --reference reference/ --bulk <bulk> --out <prefix>`
 
@@ -216,14 +224,15 @@ and recorded as `skipped`, with the reason. A task that fails stops the run (**D
 ### MERGE_FRACTIONS (#16)
 
 **Inputs**
-- `path fractions` (collected), `val skipped` (the pairs dropped before `DECONVOLVE`, with the reason).
+- `path fractions` (collected), `path status` (collected), `val skipped` (the pairs dropped before `DECONVOLVE`,
+  with the reason).
 
 **Outputs**
 - `fractions` → `fractions.tsv`, long, one row per (bulk, sample, method, cell type): `bulk_id`, `sample`,
   `method`, `cell_type`, `fraction`.
-- `status` → `methods_status.tsv`: `bulk_id`, `method`, `status` (`ok` or `skipped`), `reason`.
+- `status` → `methods_status.tsv`: `bulk_id`, `method`, `status` (`ok`, `skipped` or `failed`), `reason`.
 
-**Command** `deconv merge --fractions … --skipped skipped.json --out fractions.tsv --status-out methods_status.tsv`
+**Command** `deconv merge --fractions … --status … --skipped skipped.json --out fractions.tsv --status-out methods_status.tsv`
 
 ### EVALUATE (#18, optional)
 
@@ -240,8 +249,9 @@ estimate against one benchmark.
 **Outputs**
 - `metrics` → `${meta.id}.metrics.tsv`, long, one row per (method, sample or pair or series, metric): `benchmark`,
   `kind`, `method`, `sample`, `metric`, `value` (**D6**).
+- `status` → `${meta.id}.evaluate_status.json`: the methods whose metrics failed, with the message. This is the
+  same behaviour as `evaluation.compare`, and the run goes on (**D3**).
 
-Unlike `evaluation.compare`, which records a failed metric and goes on, a failure here stops the run (**D3**).
 Benchmarks that can't be scored are dropped beforehand: `expected`, `pairs` and `order` need `groups` in the
 reference, and reading maturity from metacells needs a `maturity` column.
 
@@ -310,9 +320,10 @@ Decided (2026-12-30):
   larger, and type inference can mangle gene IDs or sample names.
 - **D2. RNA fractions only in v1.** Methods estimate RNA fractions. Converting to cell fractions with the atlas's mean
   UMIs per cell assumes the bulk's RNA per cell matches the atlas, so v1 doesn't do it and the report says so.
-- **D3. Any failure stops the run.** Combinations that can't work are dropped beforehand from the requirements in
-  `deconv methods --json` and recorded as `skipped`; anything that fails after that is a real error. This replaces
-  #15's "a failing method does not stop the rest".
+- **D3. A failing method is recorded and the run goes on, ending successfully.** This is what #15 asks for and
+  what `evaluation.compare` does. Failures stay visible in `methods_status.tsv`, in the report, and in a warning
+  printed when the run ends. Also considered: stopping at once (loses the tasks still running), stopping after the
+  running tasks finish, and going on but ending the run with an error.
 - **D7. `deconv validate` and `deconv merge` join the subcommands planned in #8.** Otherwise that logic would live
   in `bin/` scripts, which principle 1 rules out.
 
