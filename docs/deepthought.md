@@ -30,6 +30,10 @@ match `manifest.nextflowVersion` in `nextflow.config`. Update all three together
 
 ## 2. Environment (in `~/.bashrc`)
 
+You need to be in the `bioinfo` group (check with `id`) and have your own folder `/scratch/users/$USER`. Only an
+admin can create that folder, because `/scratch/users` is not writable by the group. Without it, set `NXF_WORK` to
+a directory you can write to, or pass `-work-dir`. Otherwise the run stops at once with `Cannot create work-dir`.
+
 ```bash
 export NXF_WORK=/scratch/users/$USER/nf_work         # optional: this is already the profile's default
 export NXF_OPTS="-Xms512m -Xmx4g"                    # memory for Nextflow itself, not for the tasks
