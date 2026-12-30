@@ -71,8 +71,9 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
    only copy of the package; the private thesis repo depends on it by tag. `v0.1.0` released 2026-12-30.
    *Done when:* the thesis repo installs `deconv` from the tag and no longer carries its own copy.
 3. **[decision] Target machine: deepthought.** A single shared server (16 threads, 124 GB, Apptainer 1.4.5, Java
-   21, internet; no SLURM, local executor), the same one scPolASeq uses. Remaining: pinned Nextflow install,
-   resource caps that leave room for other users, `workDir`/SIF cache and cleanup (`/scratch` is 82 % full).
+   21, internet; no SLURM, local executor), the same one scPolASeq uses. Decided: Nextflow 26.10.9 in
+   `~/.local/bin` (checksum-verified), caps of 12 CPUs / 96 GB, a per-user `workDir` on `/scratch`, the shared
+   `bioinfo` SIF cache, and a cleanup policy (see [`docs/deepthought.md`](deepthought.md)).
    *Done when:* `conf/deepthought.config` + `docs/deepthought.md`; stub-run works there.
 4. **[infra] Repository skeleton.** `main.nf`, `workflows/edith.nf`, `subworkflows/local/`, `modules/local/`,
    `conf/{base,test,apptainer,deepthought}.config`, `nextflow.config` with `manifest`, `nextflow_schema.json`,

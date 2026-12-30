@@ -45,7 +45,7 @@ jobs:
         run: nextflow run "$GITHUB_WORKSPACE" -profile test -stub-run --outdir results
       - name: Stub run, test profile with the deepthought settings
         working-directory: ${{ runner.temp }}
-        run: nextflow run "$GITHUB_WORKSPACE" -profile test,deepthought -stub-run --outdir results
+        run: nextflow run "$GITHUB_WORKSPACE" -profile test,deepthought -stub-run --outdir results -work-dir "$RUNNER_TEMP/work"  # deepthought's workDir is on /scratch
       - name: Help message
         working-directory: ${{ runner.temp }}
         run: nextflow run "$GITHUB_WORKSPACE" --help

@@ -14,7 +14,8 @@ benchmarks with known answers, and writes a report with full provenance.
 
 ## Quick check
 
-Requires Nextflow 26.10.9 or later (and Java 17+).
+Requires Nextflow 26.10.9 or later (and Java 17+). On deepthought, follow [`docs/deepthought.md`](docs/deepthought.md)
+(install, resource caps, work directory, image cache, cleanup).
 
 ```bash
 nextflow run . -profile test -stub-run   # empty workflow on the tiny inputs in tests/data/
