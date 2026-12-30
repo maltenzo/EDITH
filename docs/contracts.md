@@ -1,0 +1,322 @@
+# Process contracts (draft)
+
+> **Status: draft for review (#6).** Open decisions are marked **D1, D2, …** and listed at the end. Nothing here is
+> implemented yet. The `deconv` subcommands are the ones planned in maltenzo/deconv for v0.2.0 (EDITH #7–#10).
+
+Every process does one thing: it calls one `deconv` subcommand, reads files and writes files. `WRITE_MANIFESTS`,
+which is bookkeeping, is the one exception. This document fixes what each process receives and produces, so modules
+can be built, stubbed and tested on their own (roadmap, principle 3).
+
+## Conventions
+
+### Files
+
+| What | Format | Why |
+|---|---|---|
+| Inputs written by people (samplesheet, ground truth, gene maps) | CSV or TSV, header row | Easy to write and check by hand. |
+| Large matrices passed between processes (bulk counts, reference tables) | Parquet | Smaller and faster, keeps dtypes and gene IDs exactly (**D1**). |
+| Results people read (fractions, metrics, overlap reports) | TSV, header row, `.` decimal, no index column | Opens anywhere (R, Python, a spreadsheet). |
+| Metadata (method parameters, status, manifests) | JSON | Nested, machine-readable. |
+
+Every table is **long or explicitly oriented**. When a matrix is stored wide, the first column holds row IDs and is named for them
+(`gene`, `cell_type`), and the remaining columns are samples.
+
+### Identifiers
+
+- `bulk_id`: one row of the samplesheet; a bulk dataset with one or more samples. It matches `^[A-Za-z0-9._-]+$`.
+- `sample`: a column of a bulk counts table.
+- `cell_type`: a cell type label taken unchanged from the atlas (`cell_type_key`).
+- `method`: a name from `deconv methods --json`, for example `nnls_markers` or `metacells_l1` (#9).
+- `benchmark`: the name of a benchmark. For a user benchmark it is the `bulk_id`; for a simulated one it is
+  `simulated_profiles` or `simulated_cells`.
+
+### The `meta` map
+
+Every channel element that refers to a bulk is a tuple `[meta, file(s)]`. `meta` holds:
+
+| Key | Type | From |
+|---|---|---|
+| `id` | String | `bulk_id` |
+| `platform` | String or null | samplesheet |
+| `gene_id_type` | String or null | samplesheet |
+| `benchmark_kind` | `truth`, `expected`, `pairs`, `order` or null | samplesheet, or the simulation |
+| `simulated` | Boolean | `true` only for benchmarks made by `SIMULATE_BENCHMARKS` |
+
+`DECONVOLVE` and later processes add `method` (String).
+
+### Fractions
+
+Every method returns, for each sample, the **fraction of the sample's RNA** that comes from each cell type. The
+fractions are non-negative and sum to 1 per sample (`deconv` API, `Method.estimate`). Cell fractions differ because
+cell types carry different amounts of RNA per cell (**D2**).
+
+### Exit codes of `deconv` subcommands
+
+| Code | Meaning | What the process does |
+|---|---|---|
+| 0 | done | continues |
+| 2 | bad input (missing column, no shared genes, wrong format) | the run stops: the input must be fixed |
+| 3 | method not applicable to this input (needs cells, needs ≥ 2 reference samples…) | records `skipped` and continues |
+| 4 | the method failed while running | records `failed` and continues |
+
+Only `DECONVOLVE` and `EVALUATE` map codes 3 and 4 to a recorded status; every other process fails the run on any
+non-zero code (**D3**).
+
+## The DAG
+
+```
+samplesheet ──▶ VALIDATE_INPUTS ──▶ PREPARE_BULK (per bulk) ─────────────┐
+reference.h5ad ─┤                                                      ▼
+                └─▶ BUILD_REFERENCE ──▶ BUILD_METACELLS (opt) ──▶ DECONVOLVE (method × bulk)
+                         │                                            │
+                         └─▶ SIMULATE_BENCHMARKS (opt) ───────────────┤
+                                                                      ▼
+                         MERGE_FRACTIONS ◀───────────────── fractions + status
+                                │
+                 EVALUATE (opt, per benchmark) ──▶ MERGE_METRICS ──▶ PLOT (opt) ──▶ REPORT
+                                                                      │
+                                         WRITE_MANIFESTS / versions ◀─┘
+```
+
+## Contracts
+
+Each contract gives the inputs, the outputs (with their `emit:` names), the command, and what the `stub:` writes.
+
+### VALIDATE_INPUTS (#12)
+
+Checks everything that can be checked before any heavy work. The samplesheet columns are already validated by
+nf-schema in `main.nf`. This process checks what nf-schema can't.
+
+**Inputs**
+- `path samplesheet`: the samplesheet as given.
+- `path reference`: the `.h5ad` atlas (only its metadata is read, in backed mode).
+- `val keys`: `cell_type_key`, `sample_key`, `counts_layer`, and `latent_key` if metacells are needed.
+
+**Checks**
+- Every `counts` table can be read and has a gene column and at least one numeric sample column.
+- Sample names are unique within each bulk.
+- For each `benchmark_kind`, the `truth` file has the columns that kind needs (see "Ground-truth files" below).
+- The atlas has the counts layer, the `obs` columns `cell_type_key` and `sample_key`, and, if needed,
+  `obsm[latent_key]`.
+
+**Outputs**
+- `samplesheet` → `samplesheet.validated.csv`: the samplesheet with absolute paths and the same columns.
+- `manifest` → `input_manifest.json`: every input file, with its path, size and SHA-256, and for each bulk its
+  number of genes and samples.
+
+**Command** `deconv validate --samplesheet … --reference … --keys keys.json --out samplesheet.validated.csv --manifest input_manifest.json`
+
+**Stub** copies the samplesheet and writes `{}` to the manifest.
+
+### BUILD_REFERENCE (#13)
+
+**Inputs**
+- `path atlas`: the `.h5ad` atlas.
+- `val params`: `cell_type_key`, `sample_key`, `counts_layer`, `min_cells` (default 200), `cells_per_type` (cells kept
+  per type for methods that need cells; 0 = none), `exclude_genes` (path or null), `groups` (path or null), `cpm_over`
+  (`common` or `all`), `seed`.
+
+**Outputs**
+- `reference` → `reference/`, a directory written by `Reference.save` (#7):
+  - `by_sample.parquet`: summed counts, one row per (`sample`, `cell_type`), with the gene columns and `n_cells`;
+  - `cells/` (optional): `X.npz` (sparse cells × genes), `cells.parquet` (`cell_type`, `sample`);
+  - `metadata.json`: `format_version`, `min_cells`, `cpm_over`, `exclude` (list), `groups` (map), the parameters used
+    and the `deconv` version.
+- `summary` → `reference_summary.tsv`: one row per cell type, with `cell_type`, `n_cells`, `n_samples`,
+  `rna_fraction` and `kept` (`true` if it has at least `min_cells` cells).
+
+**Command** `deconv build-reference --atlas … --cell-type-key … --sample-key … --layer … --cells-per-type … --seed … --out reference/`
+
+**Stub** writes an empty `reference/metadata.json` and a summary with only the header.
+
+`cpm_over` belongs here, because it is an attribute of the `Reference`, not of a bulk (**D4**).
+
+### BUILD_METACELLS (#19, optional)
+
+It runs only when a requested method needs metacells (`requires.metacells` in `deconv methods --json`).
+
+**Inputs**
+- `path atlas`, `path reference`.
+- `val params`: `latent_key`, `cells_per_metacell` (default 100), `maturity_key` (an `obs` column, optional), `seed`.
+
+**Outputs**
+- `reference` → `reference/`: the same reference with `metacells/` added, which holds `meta.parquet` (one row per
+  metacell: `metacell`, `cell_type`, `n_cells`, `z0…zk` and optionally `maturity`) and `cpm.parquet` (metacells ×
+  genes).
+
+**Command** `deconv metacells --atlas … --reference reference/ --latent-key … --seed … --out reference/`
+
+### PREPARE_BULK (#14)
+
+Runs once per bulk.
+
+**Inputs**
+- `tuple val(meta), path(counts)`: one bulk table, with a gene column then sample columns, raw counts or the
+  platform's expression values.
+- `path reference`: used only for its gene list.
+- `path gene_map` (optional): for microarrays, a table with columns `probe` and `gene`.
+- `val params`: `min_overlap` (minimum fraction of reference genes found in the bulk, default 0.5).
+
+**What it does**
+1. Maps IDs to the reference's gene IDs: probes to genes through `gene_map`, then sums duplicated genes.
+2. Keeps the values as they are. Every method converts to CPM over the shared genes itself.
+3. Fails with code 2 below `min_overlap`.
+
+**Outputs**
+- `bulk` → `tuple val(meta), path("${meta.id}.bulk.parquet")`, with genes as rows (index `gene`) and samples as
+  columns.
+- `overlap` → `${meta.id}.overlap.tsv`: one row, with `bulk_id`, `n_genes_input`, `n_genes_mapped`,
+  `n_genes_shared`, `fraction_of_reference` and `n_samples`.
+
+**Command** `deconv prepare-bulk --counts … --reference reference/ [--gene-map …] --min-overlap … --out <id>.bulk.parquet --report <id>.overlap.tsv`
+
+### SIMULATE_BENCHMARKS (#17, optional)
+
+**Inputs**
+- `path reference`.
+- `val params`: `simulate` (a list: `profiles`, `cells`), `n_mixtures` (default 20), `noise` (for profiles),
+  `held_out_samples` (for cells), `cells_per_mixture`, `seed`.
+
+**Outputs** (one element per simulated benchmark)
+- `benchmark` → `tuple val(meta), path("<name>/")`. `meta.simulated` is `true` and `meta.benchmark_kind` is `truth`.
+  `<name>/` is a directory written by `Benchmark.save` (#10):
+  - `bulk.parquet` (genes × mixtures);
+  - `truth.tsv` (columns `sample`, `cell_type`, `fraction`);
+  - `benchmark.json` (`name`, `kind`, `notes`, `seed`, parameters);
+  - `reference/` (only for `cells`): the reference **without** the held-out samples. Every method must use this
+    one, not the main reference, or the benchmark is circular.
+
+**Command** `deconv simulate --reference reference/ --kind profiles|cells --n … --seed … --out <name>/`
+
+Simulated bulks already use the reference's gene IDs, so they skip `PREPARE_BULK` and go straight to `DECONVOLVE`.
+
+### DECONVOLVE (#15)
+
+One task per (method × bulk). Before tasks are created, impossible pairs are dropped using `deconv methods --json`,
+and the reason is recorded.
+
+**Inputs**
+- `tuple val(meta), path(bulk), path(reference), val(method), val(method_params)`. `reference` is the benchmark's
+  own reference when it has one, and the main one otherwise.
+
+**Outputs**
+- `fractions` → `tuple val(meta), path("${meta.id}.${meta.method}.fractions.tsv")`, wide: a `cell_type` column, then
+  one column per sample; each sample column sums to 1.
+- `info` → `${meta.id}.${meta.method}.info.json`: the method's parameters, `n_genes`, the `deconv` version,
+  run time, and everything in `info_` that is JSON-serialisable. Large tables (for example metacell `weights`) go in
+  `${meta.id}.${meta.method}.weights.parquet` (**D5**).
+- `status` → `${meta.id}.${meta.method}.status.json`: `{bulk_id, method, status: ok|skipped|failed, message}`.
+  It is always written. On `skipped` or `failed` there is no fractions file.
+
+**Command** `deconv run --method <name> --params params.json --reference reference/ --bulk <bulk> --out <prefix>`
+
+**Labels** `process_medium` by default; BayesPrism gets `process_high`.
+
+### MERGE_FRACTIONS (#16)
+
+**Inputs**
+- `path fractions` (collected), `path status` (collected).
+
+**Outputs**
+- `fractions` → `fractions.tsv`, long, one row per (bulk, sample, method, cell type): `bulk_id`, `sample`,
+  `method`, `cell_type`, `fraction`.
+- `status` → `methods_status.tsv`: `bulk_id`, `method`, `status`, `message`. It includes the pairs dropped before
+  `DECONVOLVE` as `skipped`, with the reason.
+
+**Command** `deconv merge --fractions … --status … --out fractions.tsv --status-out methods_status.tsv`
+
+### EVALUATE (#18, optional)
+
+Runs once per benchmark, with all methods' fractions for it. This matches `evaluation.compare`, which scores each
+estimate against one benchmark.
+
+**Inputs**
+- `tuple val(meta), path(benchmark), path(fractions)`: `benchmark` is the directory from `Benchmark.save` (for a user
+  benchmark it is built from the bulk and its `truth` file), and `fractions` is every
+  `<id>.<method>.fractions.tsv` of that bulk.
+- `path reference`: needed for `groups` and, for `order`, metacell maturity.
+- `path info` (that bulk's `info.json` and weights files): needed for `order` when the method has metacell weights.
+
+**Outputs**
+- `metrics` → `${meta.id}.metrics.tsv`, long, one row per (method, sample or pair or series, metric): `benchmark`,
+  `kind`, `method`, `sample`, `metric`, `value` (**D6**).
+- `status` → `${meta.id}.evaluate_status.json`: methods whose metrics failed, with the message (same behaviour as
+  `compare`).
+
+**Command** `deconv evaluate --benchmark <dir> --reference reference/ --fractions … --info … --out <id>.metrics.tsv`
+
+Then `MERGE_METRICS` concatenates the per-benchmark files into `metrics.tsv` and writes `summary.tsv`, the main
+metric of each kind with methods in rows and benchmarks in columns, as `Results.summary()` does
+(`deconv merge --metrics … --out metrics.tsv --summary summary.tsv`).
+
+### PLOT (#21, optional, Arabidopsis only)
+
+**Inputs**
+- `path fractions` (`fractions.tsv`) and `path reference` (for `groups`).
+
+**Outputs**
+- `plots` → `plots/<bulk_id>/<method>.pdf` (and `.png`): one root cross-section panel per sample.
+
+**Command** `deconv plot --fractions fractions.tsv --reference reference/ --out plots/`
+
+### REPORT (#21)
+
+**Inputs**
+- `fractions.tsv`, `methods_status.tsv`, `metrics.tsv` and `summary.tsv` (if any), every `*.overlap.tsv`,
+  `reference_summary.tsv`, `plots/` (if any), `params.json`, `versions.yml`.
+
+**Outputs**
+- `report` → `edith_report.html`: self-contained, with images embedded and no external links needed.
+
+### WRITE_MANIFESTS and versions (#22)
+
+- Every process writes `versions.yml` (`"<PROCESS>": {deconv: x.y.z, python: x.y.z}`), as in nf-core. They are
+  collected into `pipeline_info/software_versions.yml`.
+- `WRITE_MANIFESTS` writes `pipeline_info/params.json` (every param as resolved) and
+  `pipeline_info/containers.tsv` (process, image, digest). `input_manifest.json` comes from `VALIDATE_INPUTS`.
+  This is bookkeeping, not analysis, so it is written in Nextflow itself and needs no `deconv` subcommand.
+- Nextflow's own `report.html`, `timeline.html`, `trace.txt` and `dag.html` go to `pipeline_info/`.
+
+## Ground-truth files (the samplesheet's `truth` column)
+
+One file per bulk with a benchmark; its columns depend on `benchmark_kind` (#10):
+
+| `benchmark_kind` | Columns | Meaning |
+|---|---|---|
+| `truth` | `sample`, `cell_type`, `fraction` | known RNA fraction of each cell type in each sample |
+| `expected` | `sample`, `group` | tissue group(s) that should dominate the sample; one row per group |
+| `pairs` | `pair`, `condition` (`A` or `B`), `sample` | samples of the same material under two conditions that should not change it |
+| `order` | `series`, `position`, `sample` | samples of one series in a known order (1 = youngest) |
+
+`expected`, `pairs` and `order` need tissue `groups` in the reference (`BUILD_REFERENCE`).
+
+## Naming conventions
+
+- **Params:** snake_case (`cell_type_key`, `n_mixtures`). Booleans read as a statement (`skip_plots`, not `plots`).
+  Paths end in `_file` or `_dir` only when the name would be unclear otherwise.
+- **Processes:** UPPER_SNAKE verbs (`BUILD_REFERENCE`), one per directory `modules/local/<process_name_lower>/`
+  with `main.nf` and `tests/main.nf.test`.
+- **Channels:** `ch_` prefix and the plural of what they carry (`ch_bulks`, `ch_fractions`). `emit:` names drop
+  the prefix (`bulk`, `fractions`, `status`, `versions`).
+- **Files:** `<bulk_id>.<method>.<what>.<ext>` for per-task files; plain names (`fractions.tsv`) for merged ones.
+
+## Open decisions
+
+- **D1. Parquet for matrices passed between processes.** The alternative is TSV everywhere: simpler, but a
+  27 000-gene bulk is ~10× larger, and gene IDs or sample names can be mangled by type inference.
+- **D2. RNA fractions only, or also cell fractions.** Methods return RNA fractions. They can be converted with the
+  reference's mean UMIs per cell (`umis_per_cell`), but that conversion assumes the bulk's RNA per cell matches the
+  atlas. Proposal: v1 reports RNA fractions only, and states so in the report.
+- **D3. Exit codes 3 and 4 recorded, not fatal.** The alternative is Nextflow's `errorStrategy 'ignore'`, which
+  hides why a task failed.
+- **D4. `cpm_over` is a reference parameter.** #14 lists it under `PREPARE_BULK`; it should move to
+  `BUILD_REFERENCE`, because that's where `deconv` keeps it.
+- **D5. Large `info_` tables in separate parquet files.** Only metacell `weights` are large today; they are needed
+  to read maturity in `order` benchmarks.
+- **D6. Metrics in long format** (`metric`, `value`) instead of one column per metric. Different kinds have different
+  metrics, and some have one column per group (`frac_<group>`, `diff_<group>`), so a wide table would be mostly empty.
+- **D7. Two subcommands beyond those planned in #8:** `deconv validate` (`VALIDATE_INPUTS`) and `deconv merge`
+  (`MERGE_FRACTIONS`, `MERGE_METRICS`). Without them, that logic would live in `bin/` scripts, which principle 1
+  rules out. If accepted, #8 gains them.
+- **D8. The built `Reference` is not published.** It can take several GB and can be rebuilt from the inputs.
+  The alternative is to publish it, which makes it reusable across runs at the cost of disk space.
