@@ -68,3 +68,35 @@ reuse would not be visible to anyone reading EDITH. EDITH is released under the 
 - The permission is informal (given directly by the author, not through a license). **Open suggestion:** ask
   the scPolASeq author to add a license (e.g. MIT) to scPolASeq so the terms are explicit for everyone. If that
   happens, update `NOTICE` and this entry's context with the license and the date.
+
+## ADR-0002: One source of truth for the deconv package
+
+- **Date:** 2026-12-30
+- **Status:** accepted
+- **Issue:** #2
+
+### Context
+
+EDITH orchestrates the `deconv` Python package. The package was born inside a private thesis repository, next to
+the thesis experiments and a loader for the thesis data. To let anyone run EDITH, the package was published on its
+own as [maltenzo/deconv](https://github.com/maltenzo/deconv) (MIT), without the experiments or the data loader,
+and its whole API was translated to English (numerically identical to the thesis version). That left two copies
+of the same code, one public in English and one private in Spanish, which would drift apart.
+
+### Decision
+
+- [maltenzo/deconv](https://github.com/maltenzo/deconv) is the only place where package code changes. The
+  private thesis repository deletes its copy and depends on the public package at a fixed tag; what is specific to
+  the thesis (the data loader, the experiments, the validation against the thesis) stays there and uses the
+  public, English API.
+- Versions follow [SemVer](https://semver.org). While the version is `0.x`, a minor bump (`0.1` → `0.2`) may
+  break the API; every release is a git tag `vX.Y.Z` with a GitHub release and a `CHANGELOG.md` entry.
+- `v0.1.0` (2026-12-30) is the first release: the thesis package with the English API.
+- EDITH pins an exact `deconv` tag and the digest of the container image built from it, never a branch.
+
+### Consequences
+
+- A fix or a new method lands once and reaches both EDITH and the thesis.
+- Changing the package means a PR to maltenzo/deconv, a new tag, and bumping the pin where it is used; the thesis
+  and EDITH can move to a new version independently.
+- The release with the command-line interface and the published image (#11) becomes `v0.2.0`.
