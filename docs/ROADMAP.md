@@ -74,7 +74,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
    21, internet; no SLURM, local executor), the same one scPolASeq uses. Remaining: pinned Nextflow install,
    resource caps that leave room for other users, `workDir`/SIF cache and cleanup (`/scratch` is 82 % full).
    *Done when:* `conf/deepthought.config` + `docs/deepthought.md`; stub-run works there.
-4. **[infra] Repository skeleton.** `main.nf`, `workflows/deconv.nf`, `subworkflows/`, `modules/local/`,
+4. **[infra] Repository skeleton.** `main.nf`, `workflows/edith.nf`, `subworkflows/local/`, `modules/local/`,
    `conf/{base,test,apptainer,deepthought}.config`, `nextflow.config` with `manifest`, `nextflow_schema.json`,
    `assets/schema_input.json`, `docs/`, `CHANGELOG.md`, `.gitignore`, `.editorconfig`, issue/PR templates.
    *Done when:* `nextflow run . -profile test -stub-run` succeeds with an empty workflow.
