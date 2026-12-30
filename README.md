@@ -7,8 +7,35 @@ It orchestrates the [`deconv`](https://github.com/maltenzo/deconv) Python packag
 AnnData atlas, runs every deconvolution method on every bulk dataset in parallel, evaluates the methods on
 benchmarks with known answers, and writes a report with full provenance.
 
-> **Status:** planning. Nothing runs yet. See the [roadmap](docs/ROADMAP.md) and the
-> [milestones](https://github.com/maltenzo/EDITH/milestones).
+> **Status:** skeleton. The pipeline validates its inputs and runs an empty workflow; no deconvolution yet.
+> See the [roadmap](docs/ROADMAP.md) and the [milestones](https://github.com/maltenzo/EDITH/milestones).
+
+## Quick check
+
+Requires Nextflow 26.10.9 or later (and Java 17+).
+
+```bash
+nextflow run . -profile test -stub-run   # empty workflow on the tiny inputs in tests/data/
+nextflow run . --help                    # list the parameters
+```
+
+## Layout
+
+```
+main.nf                 entry point: help, parameter and samplesheet validation (nf-schema)
+workflows/edith.nf      the EDITH workflow (empty for now)
+subworkflows/local/     subworkflows (none yet)
+modules/local/          processes (none yet)
+conf/                   base.config (resource labels), test, apptainer and deepthought profiles
+nextflow_schema.json    pipeline parameters
+assets/schema_input.json  samplesheet columns
+tests/data/             tiny synthetic test inputs
+docs/                   roadmap, decisions, attribution
+```
+
+The samplesheet has one row per bulk dataset: `bulk_id`, `counts` (genes × samples table) and, optionally,
+`platform`, `gene_id_type`, `benchmark_kind` (`truth`, `expected`, `pairs` or `order`) and `truth` (the file
+that benchmark needs). The columns are provisional until the input checks land (#12).
 
 ## Planned v1
 

@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/maltenzo/EDITH/main/nextflow_schema.json",
+  "title": "maltenzo/EDITH pipeline parameters",
+  "description": "Expression Deconvolution Into Tissue Heterogeneity: bulk deconvolution with single-cell references",
+  "type": "object",
+  "$defs": {
+    "input_output_options": {
+      "title": "Input/output options",
+      "type": "object",
+      "description": "Where the inputs are and where the results go.",
+      "required": [
+        "input",
+        "reference",
+        "outdir"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "format": "file-path",
+          "exists": true,
+          "mimetype": "text/csv",
+          "pattern": "^\\S+\\.(csv|tsv)$",
+          "description": "Samplesheet with one row per bulk dataset (CSV or TSV).",
+          "help_text": "Columns: bulk_id, counts and, optionally, platform, gene_id_type, benchmark_kind and truth. The contents are validated against assets/schema_input.json when the samplesheet is read."
+        },
+        "reference": {
+          "type": "string",
+          "format": "file-path",
+          "exists": true,
+          "pattern": "^\\S+\\.h5ad$",
+          "description": "Single-cell reference atlas (AnnData .h5ad with raw counts)."
+        },
+        "outdir": {
+          "type": "string",
+          "format": "directory-path",
+          "default": "results",
+          "description": "Output directory."
+        },
+        "publish_dir_mode": {
+          "type": "string",
+          "default": "copy",
+          "enum": [
+            "symlink",
+            "rellink",
+            "link",
+            "copy",
+            "copyNoFollow",
+            "move"
+          ],
+          "description": "How published files are written to the output directory.",
+          "hidden": true
+        }
+      }
+    },
+    "generic_options": {
+      "title": "Generic options",
+      "type": "object",
+      "description": "Help and validation.",
+      "properties": {
+        "help": {
+          "type": [
+            "boolean",
+            "string"
+          ],
+          "description": "Show the help message; with a parameter name, show the help for that parameter."
+        },
+        "help_full": {
+          "type": "boolean",
+          "description": "Show the help message for all parameters."
+        },
+        "show_hidden": {
+          "type": "boolean",
+          "description": "Include hidden parameters in the help message."
+        },
+        "validate_params": {
+          "type": "boolean",
+          "default": true,
+          "description": "Validate parameters against this schema at start-up.",
+          "hidden": true
+        },
+        "test_data_dir": {
+          "type": "string",
+          "format": "directory-path",
+          "description": "Directory with the test data; used by the test profile to resolve paths in its samplesheet.",
+          "hidden": true
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "#/$defs/input_output_options"
+    },
+    {
+      "$ref": "#/$defs/generic_options"
+    }
+  ]
+}
