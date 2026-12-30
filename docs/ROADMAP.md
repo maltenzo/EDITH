@@ -16,7 +16,7 @@ input is planned for v2.
 3. **Contracts before code.** Each process has a documented input/output contract (`docs/contracts.md`) and a
    `stub:` block, so the whole DAG runs with `-stub-run` before any real implementation exists.
 4. **Tested at three levels.** Package unit tests (pytest, in `deconv`); module/workflow tests with nf-test on a
-   synthetic atlas (`deconv.sintetico`, seconds, runs in CI); an acceptance run on deepthought that reproduces the
+   synthetic atlas (`deconv.synthetic`, seconds, runs in CI); an acceptance run on deepthought that reproduces the
    thesis numbers (the validation script of the private thesis repo, tolerance ≤ 0.0005).
 5. **No private data in the repo.** Paths to the atlas and thesis data go in a params file kept outside git
    (or in `conf/` with placeholders); the public repo only ships synthetic test data.
@@ -26,7 +26,7 @@ input is planned for v2.
 ```
 samplesheet.csv (bulk)  +  reference.h5ad  +  params
    └─ VALIDATE_INPUTS            schema check (nf-schema) + per-file checks → validated samplesheet, input manifest
-   └─ BUILD_REFERENCE            h5ad → Referencia on disk (per (sample, type) counts, optional cell subsample)
+   └─ BUILD_REFERENCE            h5ad → Reference on disk (per (sample, type) counts, optional cell subsample)
    └─ BUILD_METACELLS   (opt)    h5ad + latent (obsm key) → metacells, for graph methods
    └─ PREPARE_BULK               per bulk: gene ID harmonisation (e.g. ATH1 probe → AGI), checks
    └─ DECONVOLVE                 scatter: one task per (method × bulk) → fractions (types × samples)
@@ -86,41 +86,41 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
 
 ### M1 — `deconv` ready to be orchestrated (`deconv-package`)
 
-7. **Serialisable `Referencia`.** `Referencia.guardar(dir)` / `Referencia.cargar(dir)` (parquet + JSON metadata,
-   including `celulas`, `metaceldas`, `excluir`, `grupos`). Round-trip test.
+7. **Serialisable `Reference`.** `Reference.save(dir)` / `Reference.load(dir)` (parquet + JSON metadata,
+   including `cells`, `metacells`, `exclude`, `groups`). Round-trip test.
 8. **Command-line interface.** `deconv build-reference`, `deconv metacells`, `deconv prepare-bulk`,
    `deconv run --method NAME --params JSON`, `deconv simulate`, `deconv evaluate`, `deconv plot`,
-   `deconv --version`. Each reads/writes files only; exit codes documented. Tests with `sintetico`.
-9. **Method registry by name.** `metodos.por_nombre("NNLS", **params)` and a machine-readable list of methods with
+   `deconv --version`. Each reads/writes files only; exit codes documented. Tests with `synthetic`.
+9. **Method registry by name.** `methods.by_name("NNLS", **params)` and a machine-readable list of methods with
    their requirements (needs cells, metacells, ≥ 2 reference samples…), so the pipeline can skip impossible
    combinations up front instead of failing.
-10. **Banks as files.** A `Banco` can be written/read from disk (bulk + ground-truth table + class), so
-    `EVALUATE` can run per bank.
-11. **Release and image.** Tag `deconv v0.1.0`; build the image from `contenedor/deconv.def` (or a Dockerfile)
+10. **Benchmarks as files.** A `Benchmark` can be written/read from disk (bulk + ground-truth table + kind), so
+    `EVALUATE` can run per benchmark.
+11. **Release and image.** Tag `deconv v0.1.0`; build the image from `container/deconv.def` (or a Dockerfile)
     in CI; publish to ghcr.io; record the digest. *Done when:* `apptainer exec docker://ghcr.io/...@sha256:...
     deconv --version` works on deepthought.
 
 ### M2 — Pipeline core
 
-12. **[module] VALIDATE_INPUTS** — samplesheet schema (`bulk_id, counts, platform, gene_id_type, bank_class,
+12. **[module] VALIDATE_INPUTS** — samplesheet schema (`bulk_id, counts, platform, gene_id_type, benchmark_kind,
     truth`), file existence, gene ID type, duplicate IDs. Stub + nf-test.
 13. **[module] BUILD_REFERENCE** — `deconv build-reference`; params: `cell_type_key`, `sample_key`,
     `counts_layer`, `exclude_genes`, `groups`, `cells_per_type`, `seed`. High-memory label (9.4 GB atlas).
 14. **[module] PREPARE_BULK** — gene ID harmonisation (probe → gene via a platform annotation), CPM convention
-    (`cpm_sobre`), checks for overlap with the reference.
+    (`cpm_over`), checks for overlap with the reference.
 15. **[module] DECONVOLVE** — one task per (method × bulk) from a `methods` param (list or YAML file with per-method
     parameters); output `fractions/<bulk>/<method>.tsv` + `info.json`. Failures of one method do not stop the
-    rest (`errorStrategy 'ignore'` + recorded in report), matching `comparar`.
+    rest (`errorStrategy 'ignore'` + recorded in report), matching `compare`.
 16. **[workflow] Wire M2 together** + `MERGE_FRACTIONS` (long table: bulk, sample, method, cell type, fraction).
     *Done when:* full run on the synthetic atlas in CI, outputs match the Python API run within 1e-9.
 
 ### M3 — Evaluation, optional methods, outputs
 
-17. **[module] SIMULATE_BENCHMARKS** — profile mixtures and held-out-sample pseudobulk (`mezclas_perfiles`,
-    `mezclas_celulas`), with `seed`.
-18. **[module] EVALUATE** — per bank, metrics by class; summary table.
+17. **[module] SIMULATE_BENCHMARKS** — profile mixtures and held-out-sample pseudobulk (`profile_mixtures`,
+    `cell_mixtures`), with `seed`.
+18. **[module] EVALUATE** — per benchmark, metrics by kind; summary table.
 19. **[module] BUILD_METACELLS** — needs latent embedding key (`obsm`), `cells_per_metacell`, `seed`; enables
-    `MetaceldasGrafo` / `MuestrasVecinas(nivel='metaceldas')`.
+    `MetacellGraph` / `NeighborSamples(level='metacells')`.
 20. **[module] BayesPrism** — R in the same image (already in `deconv.def`); check runtime/memory on deepthought;
     `process_high` label.
 21. **[module] PLOT + REPORT** — root cross-section per sample (only when `params.organism == 'arabidopsis'`);
@@ -131,7 +131,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
 ### M4 — Validation and v1.0.0
 
 23. **[testing] deepthought profile and first real run** — `conf/deepthought.config`, the thesis atlas (Shahan et al. 2022, own annotation), the
-    thesis banks (GSE7641, GSE7636, Denyer, Brady, pseudobulk).
+    thesis benchmarks (GSE7641, GSE7636, Denyer, Brady, pseudobulk).
 24. **[testing] Acceptance: reproduce the thesis** — same numbers as the thesis validation script (private repo)
     (≤ 0.0005; Bisque ≈ 0.02 by cell subsampling). Recorded in `docs/validation.md`.
 25. **[testing] Determinism** — two runs with `-resume` off give byte-identical fraction tables.

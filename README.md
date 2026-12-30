@@ -13,8 +13,8 @@ benchmarks with known answers, and writes a report with full provenance.
 ## Planned v1
 
 - Input: a single-cell atlas (`.h5ad` with raw counts) and bulk count tables (RNA-seq or microarrays).
-- Ten methods with a common interface: NNLS, DWLS, MuSiC, Bisque, DeMixSC, FactorGen, MetaceldasGrafo,
-  ParesConfundibles, MuestrasVecinas and BayesPrism.
+- Ten methods with a common interface: NNLS, DWLS, MuSiC, Bisque, DeMixSC, GeneFactor, MetacellGraph,
+  ConfusablePairs, NeighborSamples and BayesPrism.
 - Benchmarks: simulated mixtures with known composition and real bulks with ground truth.
 - Runs on a single server (local executor) with Apptainer; every step pinned to a container image digest.
 
