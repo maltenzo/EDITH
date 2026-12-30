@@ -52,9 +52,7 @@ table instead, with the same fields:
 
 | File in EDITH | Path in scPolASeq | Commit | Changes |
 |---|---|---|---|
-| — | — | — | — |
-
-(Replace the placeholder row with the first real entry.)
+| `nextflow_schema.json` | `nextflow_schema.json` | `8766bd5` | kept the `input_output_options` group layout; rewritten for EDITH params (`input`, `reference`, `outdir`, help/validation options) and moved to JSON Schema draft 2020-12 (`$defs`) as nf-schema 2+ requires |
 
 ## Example
 

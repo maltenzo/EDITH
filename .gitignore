@@ -1,7 +1,6 @@
 # Nextflow
 work/
-.nextflow/
-.nextflow.log*
+.nextflow*
 results/
 null/
 # nf-test
@@ -14,6 +13,7 @@ __pycache__/
 .venv/
 # Data (never commit)
 *.h5ad
+!tests/data/stub_reference.h5ad
 *.parquet
 # Editors / OS
 .DS_Store
