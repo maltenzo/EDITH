@@ -1,0 +1,18 @@
+EDITH (Expression Deconvolution Into Tissue Heterogeneity)
+Copyright (c) 2026 maltenzo
+Licensed under the MIT License (see LICENSE).
+
+This project contains code copied or adapted from scPolASeq:
+
+  scPolASeq
+  https://github.com/martings/scPolASeq
+  Author: Martín E. García Solá (@martings)
+  Reference commit: 8766bd5 (8766bd53bfba69bfc7ca34d59f2f9e9aa8ae4a2b)
+
+The scPolASeq author gave permission to copy and adapt its code in this
+project on 2026-12-30. At that time scPolASeq had no license file; the
+permission is recorded in docs/decisions.md (ADR-0001).
+
+Every file copied or adapted from scPolASeq carries a provenance header
+(source path, source commit and a summary of changes). Files that cannot
+hold comments are listed in a table instead. See docs/attribution.md.
