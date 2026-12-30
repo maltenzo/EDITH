@@ -15,7 +15,8 @@ not published.
 │       └── <bulk_id>.<method>.info.json       method parameters, genes used, deconv version, run time
 ├── evaluation/                       only if some bulk has a benchmark, or simulations are on
 │   ├── metrics.tsv                   long: benchmark, kind, method, sample, metric, value
-│   └── summary.tsv                   main metric of each benchmark, methods in rows
+│   ├── summary.tsv                   main metric of each benchmark, methods in rows
+│   └── evaluate_status.tsv           methods whose metrics failed on a benchmark, and why
 ├── reference/
 │   └── reference_summary.tsv         cell types: cells, samples, RNA fraction, kept or not
 ├── bulk/
