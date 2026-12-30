@@ -87,23 +87,25 @@ benchmark kind needs (see `EVALUATE`). Each dropped pair is recorded as `skipped
 ## The DAG
 
 ```
-samplesheet ─────▶ VALIDATE_INPUTS
-reference.h5ad ──┘        │
-                          ├──▶ BUILD_REFERENCE ──┬──▶ BUILD_METACELLS (opt) ──────────────────┐ main reference
-                          │                      │                                            │
-                          │                      └──▶ SIMULATE_BENCHMARKS (opt) ──▶ BUILD_METACELLS (opt) ──┐
-                          │                             (own reference for `cells`)                         │
-                          └──▶ PREPARE_BULK (per bulk, uses the main reference's genes) ───┐                │
-                                                                                           ▼                ▼
-                                                                         DECONVOLVE (method × bulk or benchmark)
-                                                                                 │ per-pair fractions + status
-                                                     ┌───────────────────────────┴──────────────┐
-                                                     ▼                                          ▼
-                                     EVALUATE (opt, per benchmark)                      MERGE_FRACTIONS
-                                                     ▼                                          │
-                                              MERGE_METRICS                                     ├──▶ PLOT (opt)
-                                                     └──────────────┬───────────────────────────┘
-                                                                    ▼
+samplesheet ─────▶ VALIDATE_INPUTS ──────────────────────────────────────────┐ validated samplesheet
+reference.h5ad ──┘        │                                                  │
+                          ▼                                                  ▼
+                   BUILD_REFERENCE ──┬──▶ PREPARE_BULK (per bulk, needs the reference's genes) ───────┐
+                                     │                                                                │
+                                     ├──▶ BUILD_METACELLS (opt, main reference) ──────────────────────┤
+                                     │                                                                │
+                                     └──▶ SIMULATE_BENCHMARKS (opt) ──▶ BUILD_METACELLS (opt, own     │
+                                                                          reference of `cells`) ──────┤
+                                                                                                      ▼
+                                                                  DECONVOLVE (method × bulk or benchmark)
+                                                                       │ per-pair fractions + status
+                                            ┌──────────────────────────┴──────────────┐
+                                            ▼                                         ▼
+                            EVALUATE (opt, per benchmark)                     MERGE_FRACTIONS ──▶ PLOT (opt)
+                                            ▼                                         │              │
+                                     MERGE_METRICS                                    │              │
+                                            └──────────────────┬──────────────────────┴──────────────┘
+                                                               ▼
                                  WRITE_MANIFESTS + versions ──▶ REPORT
 ```
 
