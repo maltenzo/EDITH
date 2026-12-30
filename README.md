@@ -23,7 +23,8 @@ Raw FASTQ input (single-cell and bulk) is planned for v2.
 ## Acknowledgements
 
 Pipeline infrastructure is adapted from [scPolASeq](https://github.com/martings/scPolASeq) by Martín E. García Solá,
-with permission.
+with permission. See [`NOTICE`](NOTICE), the [attribution policy](docs/attribution.md) for copied files, and
+the [decision log](docs/decisions.md) (ADR-0001).
 
 ## License
 
