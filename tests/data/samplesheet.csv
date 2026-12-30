@@ -1,3 +1,4 @@
 bulk_id,counts,platform,gene_id_type,benchmark_kind,truth
 bulk_a,${params.test_data_dir}/bulk_a.tsv,rnaseq,agi,,
 bulk_b,${params.test_data_dir}/bulk_b.tsv,rnaseq,agi,truth,${params.test_data_dir}/truth_b.tsv
+bulk_b,${params.test_data_dir}/bulk_b.tsv,,,,
