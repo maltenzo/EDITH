@@ -1,5 +1,7 @@
 # EDITH
 
+[![CI](https://github.com/maltenzo/EDITH/actions/workflows/ci.yml/badge.svg)](https://github.com/maltenzo/EDITH/actions/workflows/ci.yml)
+
 **EDITH** (*Expression Deconvolution Into Tissue Heterogeneity*) is a Nextflow pipeline that estimates which
 fraction of a bulk transcriptome comes from each cell type, using a single-cell atlas as reference.
 
@@ -17,7 +19,11 @@ Requires Nextflow 26.10.9 or later (and Java 17+).
 ```bash
 nextflow run . -profile test -stub-run   # empty workflow on the tiny inputs in tests/data/
 nextflow run . --help                    # list the parameters
+nf-test test                             # pipeline tests in tests/ (needs nf-test 0.9.5)
 ```
+
+CI (`.github/workflows/ci.yml`) runs `nextflow lint`, the stub runs and nf-test on every pull request and on `main`,
+with Nextflow and nf-test pinned and checksum-verified (`.github/actions/setup-nextflow`).
 
 ## Layout
 
@@ -29,7 +35,9 @@ modules/local/          processes (none yet)
 conf/                   base.config (resource labels), test, apptainer and deepthought profiles
 nextflow_schema.json    pipeline parameters
 assets/schema_input.json  samplesheet columns
+tests/main.nf.test      nf-test pipeline tests (stub run, invalid samplesheet)
 tests/data/             tiny synthetic test inputs
+.github/                CI workflow, Nextflow setup action, issue and PR templates
 docs/                   roadmap, decisions, attribution
 ```
 

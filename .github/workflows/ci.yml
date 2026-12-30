@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/setup-nextflow
+      - name: nextflow lint
+        run: nextflow lint .
+      - name: Every profile's configuration parses
+        run: |
+          for profile in test apptainer deepthought test,deepthought,apptainer; do
+            echo "::group::nextflow config -profile $profile"
+            nextflow config -profile "$profile" .
+            echo "::endgroup::"
+          done
+
+  stub-run:
+    name: Stub run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/setup-nextflow
+      # Launched from outside the repository, as a user would.
+      - name: Stub run, test profile
+        working-directory: ${{ runner.temp }}
+        run: nextflow run "$GITHUB_WORKSPACE" -profile test -stub-run --outdir results
+      - name: Stub run, test profile with the deepthought settings
+        working-directory: ${{ runner.temp }}
+        run: nextflow run "$GITHUB_WORKSPACE" -profile test,deepthought -stub-run --outdir results
+      - name: Help message
+        working-directory: ${{ runner.temp }}
+        run: nextflow run "$GITHUB_WORKSPACE" --help
+      - name: Upload Nextflow logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: nextflow-logs
+          path: ${{ runner.temp }}/.nextflow.log*
+          retention-days: 7
+
+  nf-test:
+    name: nf-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/setup-nextflow
+        with:
+          nf-test-version: '0.9.5'
+      - name: nf-test
+        run: nf-test test --ci

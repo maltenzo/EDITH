@@ -17,3 +17,7 @@ All notable changes to EDITH are recorded here. The format follows
 - Profiles `test` (tiny inputs in `tests/data/`), `apptainer` and `deepthought` (local executor); default
   resource labels with retry on exit codes 130–145 in `conf/base.config`.
 - `CHANGELOG.md`, `.editorconfig`, issue and pull request templates.
+- CI on GitHub Actions (#5): `nextflow lint`, configuration of every profile, stub runs (`test`,
+  `test,deepthought`), `--help` and nf-test, with Nextflow 26.10.9 and nf-test 0.9.5 pinned by checksum.
+- nf-test pipeline tests (`tests/main.nf.test`): the stub run succeeds with no tasks, and an invalid
+  samplesheet is rejected with the expected messages.
