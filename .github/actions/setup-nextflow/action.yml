@@ -1,0 +1,53 @@
+name: Set up Nextflow
+description: Java 21 and a pinned, checksum-verified Nextflow (and optionally nf-test).
+
+inputs:
+  nextflow-version:
+    description: Nextflow version; keep in step with manifest.nextflowVersion.
+    default: '26.10.9'
+  nextflow-sha256:
+    description: SHA-256 of the nextflow-<version>-dist release asset.
+    default: 'cc24eb05d78e9b52c5f786bc679e5d786c78fc2ef27b3cececf64032c5404a1d'
+  nf-test-version:
+    description: nf-test version to install; empty to skip.
+    default: ''
+  nf-test-sha256:
+    description: SHA-256 of the nf-test-<version>.tar.gz release asset.
+    default: 'b7679eb90cdc9642bfa89e9634db02ce6e699de53ad35ef0e2f4847634fc1641'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Install Nextflow ${{ inputs.nextflow-version }}
+      shell: bash
+      env:
+        VERSION: ${{ inputs.nextflow-version }}
+        SHA256: ${{ inputs.nextflow-sha256 }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/bin"
+        curl -fsSL -o "$RUNNER_TEMP/bin/nextflow" \
+          "https://github.com/nextflow-io/nextflow/releases/download/v${VERSION}/nextflow-${VERSION}-dist"
+        echo "${SHA256}  $RUNNER_TEMP/bin/nextflow" | sha256sum -c -
+        chmod +x "$RUNNER_TEMP/bin/nextflow"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        echo "NXF_VER=${VERSION}" >> "$GITHUB_ENV"
+        echo "NXF_ANSI_LOG=false" >> "$GITHUB_ENV"
+        "$RUNNER_TEMP/bin/nextflow" -version
+
+    - name: Install nf-test ${{ inputs.nf-test-version }}
+      if: inputs.nf-test-version != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.nf-test-version }}
+        SHA256: ${{ inputs.nf-test-sha256 }}
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/nf-test.tar.gz" \
+          "https://github.com/askimed/nf-test/releases/download/v${VERSION}/nf-test-${VERSION}.tar.gz"
+        echo "${SHA256}  $RUNNER_TEMP/nf-test.tar.gz" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/nf-test.tar.gz" -C "$RUNNER_TEMP/bin"
+        "$RUNNER_TEMP/bin/nf-test" version

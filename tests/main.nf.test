@@ -1,0 +1,40 @@
+nextflow_pipeline {
+
+    name "EDITH pipeline"
+    script "../main.nf"
+
+    test("Stub run with the test samplesheet") {
+
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().size() == 0  // empty workflow: validation only, no processes yet
+        }
+    }
+
+    test("An invalid samplesheet is rejected") {
+
+        options "-stub-run"
+
+        when {
+            params {
+                input  = "${projectDir}/tests/data/samplesheet_invalid.csv"
+                outdir = "$outputDir"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def log = (workflow.stdout + workflow.stderr).join('\n')
+            assert log.contains('Validation of samplesheet failed')
+            assert log.contains('Detected duplicate entries')
+        }
+    }
+}
