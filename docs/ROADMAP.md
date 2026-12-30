@@ -16,9 +16,9 @@ input is planned for v2.
 3. **Contracts before code.** Each process has a documented input/output contract (`docs/contracts.md`) and a
    `stub:` block, so the whole DAG runs with `-stub-run` before any real implementation exists.
 4. **Tested at three levels.** Package unit tests (pytest, in `deconv`); module/workflow tests with nf-test on a
-   synthetic atlas (`deconv.sintetico`, seconds, runs in CI); an acceptance run on the cluster that reproduces the
+   synthetic atlas (`deconv.sintetico`, seconds, runs in CI); an acceptance run on deepthought that reproduces the
    thesis numbers (the validation script of the private thesis repo, tolerance ≤ 0.0005).
-5. **No private data in the repo.** Paths to the atlas and thesis data go in a cluster profile kept outside git
+5. **No private data in the repo.** Paths to the atlas and thesis data go in a params file kept outside git
    (or in `conf/` with placeholders); the public repo only ships synthetic test data.
 
 ## Pipeline v1 (target DAG)
@@ -46,7 +46,7 @@ license file yet, so the permission and the provenance of every copied file are 
 |---|---|---|
 | `modules/local/input/validate_inputs` + `nextflow_schema.json` + nf-schema plugin | adapt: samplesheet validation | v1 |
 | `modules/local/provenance/write_manifests` | adapt: provenance manifests | v1 |
-| `conf/base.config` (resource labels, retry on 130–145), `slurm.config`, `apptainer.config`, `test.config` | adapt: profiles | v1 |
+| `conf/base.config` (resource labels, retry on 130–145), `deepthought.config`, `apptainer.config`, `test.config` | adapt: profiles (deepthought: local executor) | v1 |
 | `containers/build.sh`, `validate.sh` | adapt: image build + smoke test | v1 |
 | `.github/workflows/ci.yml` (stub-run of every scenario), `nf-test.config` | adapt: CI | v1 |
 | `modules/local/report/render_apa_report` | pattern only for the HTML report | v1 |
@@ -71,11 +71,12 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
    without the thesis experiments. Remaining: decide whether `maltenzo/deconv` is the single source of truth for
    the package (the private thesis repo then depends on it), and tag `v0.1.0` (see #11).
    *Done when:* one source of truth for the package, documented in `docs/decisions.md`.
-3. **[decision] Target cluster.** Name, SLURM partitions/limits, Nextflow and Apptainer availability, shared
-   scratch, internet access from compute nodes (determines whether images are pulled or pre-built).
-   *Done when:* `conf/<cluster>.config` requirements written down.
+3. **[decision] Target machine: deepthought.** A single shared server (16 threads, 124 GB, Apptainer 1.4.5, Java
+   21, internet; no SLURM, local executor), the same one scPolASeq uses. Remaining: pinned Nextflow install,
+   resource caps that leave room for other users, `workDir`/SIF cache and cleanup (`/scratch` is 82 % full).
+   *Done when:* `conf/deepthought.config` + `docs/deepthought.md`; stub-run works there.
 4. **[infra] Repository skeleton.** `main.nf`, `workflows/deconv.nf`, `subworkflows/`, `modules/local/`,
-   `conf/{base,test,apptainer,slurm}.config`, `nextflow.config` with `manifest`, `nextflow_schema.json`,
+   `conf/{base,test,apptainer,deepthought}.config`, `nextflow.config` with `manifest`, `nextflow_schema.json`,
    `assets/schema_input.json`, `docs/`, `CHANGELOG.md`, `.gitignore`, `.editorconfig`, issue/PR templates.
    *Done when:* `nextflow run . -profile test -stub-run` succeeds with an empty workflow.
 5. **[infra] CI.** GitHub Actions: pinned `NXF_VER`, stub-run of every scenario, nf-test, `nextflow lint`
@@ -97,7 +98,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
     `EVALUATE` can run per bank.
 11. **Release and image.** Tag `deconv v0.1.0`; build the image from `contenedor/deconv.def` (or a Dockerfile)
     in CI; publish to ghcr.io; record the digest. *Done when:* `apptainer exec docker://ghcr.io/...@sha256:...
-    deconv --version` works on the cluster.
+    deconv --version` works on deepthought.
 
 ### M2 — Pipeline core
 
@@ -120,7 +121,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
 18. **[module] EVALUATE** — per bank, metrics by class; summary table.
 19. **[module] BUILD_METACELLS** — needs latent embedding key (`obsm`), `cells_per_metacell`, `seed`; enables
     `MetaceldasGrafo` / `MuestrasVecinas(nivel='metaceldas')`.
-20. **[module] BayesPrism** — R in the same image (already in `deconv.def`); check runtime/memory on the cluster;
+20. **[module] BayesPrism** — R in the same image (already in `deconv.def`); check runtime/memory on deepthought;
     `process_high` label.
 21. **[module] PLOT + REPORT** — root cross-section per sample (only when `params.organism == 'arabidopsis'`);
     HTML report with fractions, metrics and failed methods.
@@ -129,7 +130,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
 
 ### M4 — Validation and v1.0.0
 
-23. **[testing] Cluster profile and first real run** — `conf/<cluster>.config`, the thesis atlas (Shahan et al. 2022, own annotation), the
+23. **[testing] deepthought profile and first real run** — `conf/deepthought.config`, the thesis atlas (Shahan et al. 2022, own annotation), the
     thesis banks (GSE7641, GSE7636, Denyer, Brady, pseudobulk).
 24. **[testing] Acceptance: reproduce the thesis** — same numbers as the thesis validation script (private repo)
     (≤ 0.0005; Bisque ≈ 0.02 by cell subsampling). Recorded in `docs/validation.md`.

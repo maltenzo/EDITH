@@ -16,7 +16,7 @@ benchmarks with known answers, and writes a report with full provenance.
 - Ten methods with a common interface: NNLS, DWLS, MuSiC, Bisque, DeMixSC, FactorGen, MetaceldasGrafo,
   ParesConfundibles, MuestrasVecinas and BayesPrism.
 - Benchmarks: simulated mixtures with known composition and real bulks with ground truth.
-- Runs on SLURM clusters with Apptainer; every step pinned to a container image digest.
+- Runs on a single server (local executor) with Apptainer; every step pinned to a container image digest.
 
 Raw FASTQ input (single-cell and bulk) is planned for v2.
 
