@@ -324,16 +324,15 @@ Decided (2026-12-30):
   what `evaluation.compare` does. Failures stay visible in `methods_status.tsv`, in the report, and in a warning
   printed when the run ends. Also considered: stopping at once (loses the tasks still running), stopping after the
   running tasks finish, and going on but ending the run with an error.
+- **D4. `cpm_over` is a reference parameter**, set in `BUILD_REFERENCE`, because that's where `deconv` keeps it.
+  #14 listed it under `PREPARE_BULK`.
+- **D5. Large `info_` tables go in separate parquet files** (`<bulk_id>.<method>.weights.parquet`), and `info.json`
+  keeps the rest. Only metacell `weights` are large today; `EVALUATE` needs them to read maturity in `order`
+  benchmarks.
+- **D6. Metrics in long format** (`metric`, `value`). Different kinds have different metrics, and some have one
+  column per group (`frac_<group>`, `diff_<group>`), so a wide table would be mostly empty. `summary.tsv` is the wide
+  view.
 - **D7. `deconv validate` and `deconv merge` join the subcommands planned in #8.** Otherwise that logic would live
   in `bin/` scripts, which principle 1 rules out.
-
-Still open:
-
-- **D4. `cpm_over` is a reference parameter.** #14 lists it under `PREPARE_BULK`; it should move to
-  `BUILD_REFERENCE`, because that's where `deconv` keeps it.
-- **D5. Large `info_` tables in separate parquet files.** Only metacell `weights` are large today; they are needed
-  to read maturity in `order` benchmarks.
-- **D6. Metrics in long format** (`metric`, `value`) instead of one column per metric. Different kinds have different
-  metrics, and some have one column per group (`frac_<group>`, `diff_<group>`), so a wide table would be mostly empty.
-- **D8. The built `Reference` is not published.** It can take several GB and can be rebuilt from the inputs.
-  The alternative is to publish it, which makes it reusable across runs at the cost of disk space.
+- **D8. The built `Reference` is not published.** It can take several GB and can be rebuilt exactly from the inputs
+  and `params.json`. A parameter to publish it can be added if reuse across runs becomes common.
