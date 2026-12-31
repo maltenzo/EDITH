@@ -113,8 +113,14 @@ reference.h5ad ──┘        │                                             
 
 Each contract gives the inputs, the outputs (with their `emit:` names) and the command. **Stubs:** unless a contract
 says otherwise, the `stub:` block writes every declared output with its declared name: tables with only their
-header row, JSON files as `{}`, parquet files as an empty table with the declared columns, and directories with an
-empty `metadata.json`. That is enough for the whole DAG to run with `-stub-run`.
+header row, JSON files as `{}` and parquet files as an empty table with the declared columns. A reference directory
+gets a minimal but valid `metadata.json`, because the pipeline reads it to drop impossible pairs:
+`{"format_version": 1, "has_cells": false, "has_metacells": false, "n_samples": 1, "samples": ["stub"]}`
+(`has_metacells: true` in `BUILD_METACELLS`). That is enough for the whole DAG to run with `-stub-run`.
+
+**Reference inputs.** Nextflow stages a directory under the name its producer gave it (`reference/`,
+`reference_mc/`, or `<name>/reference/` for a benchmark), so every process that consumes a reference declares it as
+`path(reference, stageAs: 'reference')`. The commands below can then always say `--reference reference/`.
 
 ### VALIDATE_INPUTS (#12)
 
@@ -160,7 +166,7 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 **Outputs**
 - `reference` → `reference/`, a directory written by `Reference.save` (#7):
   - `by_sample.parquet`: summed counts, one row per (`sample`, `cell_type`), with columns `sample`, `cell_type`,
-    `n_cells` and then one column per gene;
+    `n_cells` and then one column per gene (`n_cells` and the genes are float64);
   - `umis.parquet` (`cell_type`, `umis`): total UMIs per cell type over all genes, kept because a reference restricted
     to fewer genes cannot recompute it (it matters for `cpm_over='all'` and the composition);
   - `cells/` (optional): `X.npz` (sparse cells × genes), `cells.parquet` (`cell_type`, `sample`, one row per cell)
@@ -170,14 +176,16 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
     `n_samples`, `has_cells`, `has_metacells` and `provenance` (the parameters used). The `has_*` and `n_samples`
     fields are what the pipeline reads to drop impossible pairs before `DECONVOLVE`.
 
-  Gene, sample and cell-type labels and `groups` must be strings, and no gene may be called `sample`, `cell_type`,
-  `n_cells` or `metacell`; `Reference.save` refuses anything else. Caches and index names are not saved.
+  Every label must be a string: genes (in `by_sample`, `cells/` and `metacells/`), samples, cell types, `exclude`,
+  `groups` and the column names of `metacells/meta.parquet`. Reserved names: a gene in `by_sample` can't be called
+  `sample`, `cell_type` or `n_cells`, and neither a metacell gene nor a `meta.parquet` column can be called
+  `metacell`. `Reference.save` refuses anything else before writing. Caches and index names are not saved.
 - `summary` → `reference_summary.tsv`: one row per cell type, with `cell_type`, `n_cells`, `n_samples`,
   `rna_fraction` and `kept` (`true` if it has at least `min_cells` cells).
 
 **Command** `deconv build-reference --atlas … --cell-type-key … --sample-key … --layer … --cells-per-type … --seed … --out reference/`
 
-**Stub** writes an empty `reference/metadata.json` and a summary with only the header.
+**Stub** writes the minimal `reference/metadata.json` above and a summary with only the header.
 
 `cpm_over` belongs here, because it is an attribute of the `Reference`, not of a bulk (**D4**).
 
@@ -197,12 +205,14 @@ free of circularity.
 **Outputs**
 - `reference` → `tuple val(meta), path("reference_mc/")`: a copy of the input reference with `metacells/` added,
   which holds `meta.parquet` (one row per metacell: `metacell`, `cell_type`, `n_cells`, `z0…zk` and optionally
-  `maturity`) and `cpm.parquet` (metacells × genes); `has_metacells` becomes `true` in `metadata.json`.
+  `maturity`) and `cpm.parquet` (a `metacell` column, then one column per gene); `has_metacells` becomes `true`
+  in `metadata.json`.
 
-The output is a **new directory**, never the input one: the staged `reference/` is a link to `BUILD_REFERENCE`'s
-work directory, and writing into it would change another task's output and break `-resume`. `Reference.save`
-refuses to overwrite a path that is a symbolic link. The `provenance` of the input reference is carried over (read
-with `read_metadata`), with the metacell parameters added.
+The output is a **new directory**, never the input one: the staged `reference/` is a link to its producer's work
+directory (`BUILD_REFERENCE` or `SIMULATE_BENCHMARKS`), and Nextflow does not stop a task from writing through it.
+Doing so would silently change another task's output and break `-resume`. `Reference.save` refuses to overwrite a
+path that is a symbolic link. The `provenance` of the input reference is carried over (read with `read_metadata`),
+with the metacell parameters added.
 
 **Command** `deconv metacells --atlas … --reference reference/ --latent-key … --seed … --out reference_mc/`
 
