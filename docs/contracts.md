@@ -121,10 +121,20 @@ reference.h5ad ──┘        │                                             
 
 Each contract gives the inputs, the outputs (with their `emit:` names) and the command. **Stubs:** unless a contract
 says otherwise, the `stub:` block writes every declared output with its declared name: tables with only their
-header row, JSON files as `{}` and parquet files as an empty table with the declared columns. A reference directory
-gets a minimal but valid `metadata.json`, because the pipeline reads it to drop impossible pairs:
-`{"format_version": 1, "has_cells": false, "has_metacells": false, "n_samples": 1, "samples": ["stub"]}`
-(`has_metacells: true` in `BUILD_METACELLS`). That is enough for the whole DAG to run with `-stub-run`.
+header row, JSON files as `{}` and parquet files as an empty table with the declared columns. The JSON files the
+pair filter reads get the fields it needs, so that every method passes it:
+- a reference directory's `metadata.json`: `{"format_version": 1, "has_cells": false, "has_metacells": false,
+  "n_samples": 2, "samples": ["stub_1", "stub_2"], "cell_types": ["stub_a", "stub_b"]}` (`has_metacells: true` in
+  `BUILD_METACELLS`);
+- `input_manifest.json`: `{"bulks": {"<bulk_id>": {"n_samples": 2}}}` with one entry per samplesheet row;
+- `benchmark.json`: `{"format_version": 1, "samples": ["stub_1", "stub_2"]}`.
+
+That is enough for the whole DAG to run with `-stub-run`.
+
+**Collected inputs.** A process that gathers the outputs of many tasks (`MERGE_FRACTIONS`, `MERGE_METRICS`, `REPORT`,
+`WRITE_MANIFESTS`) receives them with `toList()` (or `collect().ifEmpty([])`), never a bare `collect()`: on an empty
+channel `collect()` emits nothing and the process is never created, so a run where every pair failed would lose
+`methods_status.tsv` and the `NOT_EVALUATED` rows (**D3**). `deconv merge` accepts empty lists.
 
 **Reference inputs.** Nextflow stages a directory under the name its producer gave it (`reference/`,
 `reference_mc/`, or `<name>/reference/` for a benchmark), so every process that consumes a reference declares it as
@@ -178,7 +188,7 @@ mean what they mean on the command line.
 
 **Command** `deconv validate --samplesheet … --reference <atlas.h5ad> --keys keys.json [--groups …] [--platform-annotations …] --min-cells … --base-dir ${launchDir} --out samplesheet.validated.csv --manifest input_manifest.json`
 
-**Stub** copies the samplesheet and writes `{}` to the manifest.
+**Stub** copies the samplesheet and writes the minimal manifest above (`bulks.<bulk_id>.n_samples` for each row).
 
 ### BUILD_REFERENCE (#13)
 
@@ -345,7 +355,7 @@ file, for an unknown method or parameter, bad JSON, a bulk sharing no genes with
 ### MERGE_FRACTIONS (#16)
 
 **Inputs**
-- `path fractions` (collected), `path status` (collected).
+- `path fractions` (collected with `toList()`), `path status` (collected with `toList()`).
 - `val planned`: every (bulk, method) pair that was sent to `DECONVOLVE`. A planned pair without a status file was
   killed before writing one, and is recorded as `failed`.
 - `val skipped`: the pairs dropped before `DECONVOLVE`, with the reason.
