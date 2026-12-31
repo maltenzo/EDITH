@@ -159,11 +159,19 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 
 **Outputs**
 - `reference` → `reference/`, a directory written by `Reference.save` (#7):
-  - `by_sample.parquet`: summed counts, one row per (`sample`, `cell_type`), with the gene columns and `n_cells`;
-  - `cells/` (optional): `X.npz` (sparse cells × genes), `cells.parquet` (`cell_type`, `sample`);
-  - `metadata.json`: `format_version`, `min_cells`, `cpm_over`, `exclude` (list), `groups` (map), `samples` (list),
-    `n_samples`, `has_cells`, `has_metacells`, the parameters used and the `deconv` version. The `has_*` and
-    `n_samples` fields are what the pipeline reads to drop impossible pairs before `DECONVOLVE`.
+  - `by_sample.parquet`: summed counts, one row per (`sample`, `cell_type`), with columns `sample`, `cell_type`,
+    `n_cells` and then one column per gene;
+  - `umis.parquet` (`cell_type`, `umis`): total UMIs per cell type over all genes, kept because a reference restricted
+    to fewer genes cannot recompute it (it matters for `cpm_over='all'` and the composition);
+  - `cells/` (optional): `X.npz` (sparse cells × genes), `cells.parquet` (`cell_type`, `sample`, one row per cell)
+    and `genes.parquet` (`gene`, the column order of `X.npz`, which can hold more genes than `by_sample`);
+  - `metadata.json`, written last: `format_version`, `deconv_version`, `min_cells`, `cpm_over`, `exclude` (sorted
+    list), `groups` (map, or `null`), `cell_types` (those with at least `min_cells` cells), `samples` (list),
+    `n_samples`, `has_cells`, `has_metacells` and `provenance` (the parameters used). The `has_*` and `n_samples`
+    fields are what the pipeline reads to drop impossible pairs before `DECONVOLVE`.
+
+  Gene, sample and cell-type labels and `groups` must be strings, and no gene may be called `sample`, `cell_type`,
+  `n_cells` or `metacell`; `Reference.save` refuses anything else. Caches and index names are not saved.
 - `summary` → `reference_summary.tsv`: one row per cell type, with `cell_type`, `n_cells`, `n_samples`,
   `rna_fraction` and `kept` (`true` if it has at least `min_cells` cells).
 
@@ -187,11 +195,16 @@ free of circularity.
 - `val params`: `latent_key`, `cells_per_metacell` (default 100), `maturity_key` (an `obs` column, optional), `seed`.
 
 **Outputs**
-- `reference` → `tuple val(meta), path("reference/")`: the same reference with `metacells/` added, which holds
-  `meta.parquet` (one row per metacell: `metacell`, `cell_type`, `n_cells`, `z0…zk` and optionally `maturity`) and
-  `cpm.parquet` (metacells × genes); `has_metacells` becomes `true` in `metadata.json`.
+- `reference` → `tuple val(meta), path("reference_mc/")`: a copy of the input reference with `metacells/` added,
+  which holds `meta.parquet` (one row per metacell: `metacell`, `cell_type`, `n_cells`, `z0…zk` and optionally
+  `maturity`) and `cpm.parquet` (metacells × genes); `has_metacells` becomes `true` in `metadata.json`.
 
-**Command** `deconv metacells --atlas … --reference reference/ --latent-key … --seed … --out reference/`
+The output is a **new directory**, never the input one: the staged `reference/` is a link to `BUILD_REFERENCE`'s
+work directory, and writing into it would change another task's output and break `-resume`. `Reference.save`
+refuses to overwrite a path that is a symbolic link. The `provenance` of the input reference is carried over (read
+with `read_metadata`), with the metacell parameters added.
+
+**Command** `deconv metacells --atlas … --reference reference/ --latent-key … --seed … --out reference_mc/`
 
 ### PREPARE_BULK (#14)
 
