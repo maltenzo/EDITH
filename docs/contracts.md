@@ -147,10 +147,13 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 
 **Inputs**
 - `path samplesheet`: the samplesheet as given.
-- `path reference`: the `.h5ad` atlas. Only `obs`, `var` and the names of the layers and `obsm` entries are read
-  (with h5py, not `read_h5ad(backed='r')`, which still loads the layers).
+- `path reference`: the `.h5ad` atlas. Only `obs`, `var`, the names of the layers and `obsm` entries, and a sample
+  of the counts matrix are read (with h5py, not `read_h5ad(backed='r')`, which still loads the layers). The sample is
+  the first 100,000 stored values of a sparse layer (CSR or CSC) or the first 1,000 rows of a dense one: one h5py
+  slice, the matrix is never loaded.
 - `val keys` → `keys.json`: `cell_type_key`, `sample_key`, `counts_layer` (required; `null` means `.X`), and
-  optionally `latent_key` (if metacells are needed) and `maturity_key`.
+  optionally `latent_key` (if metacells are needed), `maturity_key` and `allow_non_integer` (a boolean, default
+  `false`; the pipeline writes `params.allow_non_integer` here).
 - `path groups` (optional): the `groups` table of `BUILD_REFERENCE`, needed to check `expected` ground truths.
   Without it, an `expected` benchmark only warns.
 - `path platform_annotations` (optional): see `PREPARE_BULK`.
@@ -175,6 +178,8 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 - The atlas has the counts layer, the `obs` columns `cell_type_key` and `sample_key`, and, if needed,
   `obsm[latent_key]`. A key column that doesn't look like labels (numeric, with NaN, or with more than 1,000
   values) warns.
+- The counts layer looks like counts, on that sample (the same check as `BUILD_REFERENCE`, see "Atlas counts"
+  there).
 
 Relative paths in the samplesheet are resolved against `--base-dir`, by default the samplesheet's folder (paths in
 `platform_annotations` against that file's folder). The pipeline passes `--base-dir ${launchDir}`, so relative paths
@@ -184,7 +189,8 @@ mean what they mean on the command line.
 - `samplesheet` → `samplesheet.validated.csv`: the samplesheet with absolute paths and always the six columns
   (missing optional ones are added empty).
 - `manifest` → `input_manifest.json`: `{format_version, deconv_version, files: [{role, path, size, sha256}],
-  bulks: {<bulk_id>: {n_genes, n_rows, n_samples, samples, platform, gene_map}}, provenance}`.
+  bulks: {<bulk_id>: {n_genes, n_rows, n_samples, samples, platform, gene_map}}, provenance}`; `provenance.keys`
+  includes `allow_non_integer` when given.
 
 **Command** `deconv validate --samplesheet … --reference <atlas.h5ad> --keys keys.json [--groups …] [--platform-annotations …] --min-cells … --base-dir ${launchDir} --out samplesheet.validated.csv --manifest input_manifest.json`
 
@@ -196,7 +202,7 @@ mean what they mean on the command line.
 - `path atlas`: the `.h5ad` atlas.
 - `val params`: `cell_type_key`, `sample_key`, `counts_layer`, `min_cells` (default 200), `cells_per_type` (cells kept
   per type for methods that need cells; 0 = none), `exclude_genes` (path or null), `groups` (path or null), `cpm_over`
-  (`common` or `all`), `seed`.
+  (`common` or `all`), `seed`, `allow_non_integer` (default `false`).
 
 **Outputs**
 - `reference` → `reference/`, a directory written by `Reference.save` (#7):
@@ -221,7 +227,15 @@ mean what they mean on the command line.
 `exclude_genes` is a table with a `gene` column; `groups` is a table with columns `cell_type` and `group`. In the
 summary, `rna_fraction` is each cell type's share of all the atlas's UMIs.
 
-**Command** `deconv build-reference --atlas … --cell-type-key … --sample-key … --layer <counts_layer, or X> --min-cells … --cells-per-type … [--exclude-genes …] [--groups …] --cpm-over common|all --seed … --out reference/ --summary reference_summary.tsv`
+**Atlas counts.** The chosen layer is checked on a sample (as in `VALIDATE_INPUTS`) before anything is built, and a
+refusal exits 2. Negative or non-finite values are always refused. Non-integer values with a sampled maximum ≤ 30
+look log-normalised and are refused, with a message to give the raw-counts layer, unless `--allow-non-integer` is
+passed; then they only warn. Other non-integer values (ambient-corrected counts, e.g. SoupX with
+`roundToInt=FALSE` or DecontX) only warn. A log-normalised reference would silently make every estimate wrong, so
+this is an error and not a warning as for bulks. `provenance.allow_non_integer` (boolean) is always recorded in
+`metadata.json`.
+
+**Command** `deconv build-reference --atlas … --cell-type-key … --sample-key … --layer <counts_layer, or X> [--allow-non-integer] --min-cells … --cells-per-type … [--exclude-genes …] [--groups …] --cpm-over common|all --seed … --out reference/ --summary reference_summary.tsv`
 
 `--out` must be a new or empty directory (as for `metacells` and `simulate`).
 
@@ -240,7 +254,8 @@ free of circularity.
 **Inputs**
 - `tuple val(meta), path(reference)`: `meta.id` is `main` or the benchmark name.
 - `path atlas`.
-- `val params`: `latent_key`, `cells_per_metacell` (default 100), `maturity_key` (an `obs` column, optional), `seed`.
+- `val params`: `latent_key`, `cells_per_metacell` (default 100), `maturity_key` (an `obs` column, optional), `seed`,
+  `allow_non_integer` (optional; the pipeline uses the same `params.allow_non_integer` for all three processes).
 
 **Outputs**
 - `reference` → `tuple val(meta), path("reference_mc/")`: a copy of the input reference with `metacells/` added,
@@ -257,9 +272,12 @@ over (read with `read_metadata`), with the metacell parameters added under `prov
 
 Only the cells of the reference's samples and kept cell types are used. The atlas keys and layer default to those
 recorded in the reference's provenance; an atlas whose cell counts per (sample, cell type) differ from the
-reference's is refused. With `maturity_key`, each metacell's `maturity` is the mean over its cells.
+reference's is refused. With `maturity_key`, each metacell's `maturity` is the mean over its cells. The layer is
+checked as in `BUILD_REFERENCE`; without `--allow-non-integer`, the escape defaults to the reference's
+`provenance.allow_non_integer` when the layer is the same one (this also covers the `simulated_cells` reference,
+whose provenance is carried over). It is recorded as `provenance.metacells.allow_non_integer`.
 
-**Command** `deconv metacells --atlas … --reference reference/ --latent-key … --cells-per-metacell … [--maturity-key …] --seed … --out reference_mc/`
+**Command** `deconv metacells --atlas … --reference reference/ --latent-key … --cells-per-metacell … [--maturity-key …] [--allow-non-integer] --seed … --out reference_mc/`
 
 ### PREPARE_BULK (#14)
 
