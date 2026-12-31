@@ -13,7 +13,7 @@ can be built, stubbed and tested on their own (roadmap, principle 3).
 
 | What | Format | Why |
 |---|---|---|
-| Inputs written by people (samplesheet, ground truth, gene maps) | CSV or TSV, header row | Easy to write and check by hand. |
+| Inputs written by people (samplesheet, ground truth, gene maps) | CSV or TSV (`.csv` comma-separated; `.tsv` and `.txt` tab-separated; optionally `.gz`), UTF-8, header row | Easy to write and check by hand. |
 | Large matrices passed between processes (bulk counts, reference tables) | Parquet | Smaller and faster, keeps dtypes and gene IDs exactly (**D1**). |
 | Results people read (fractions, metrics, overlap reports) | TSV, header row, `.` decimal, no index column | Opens anywhere (R, Python, a spreadsheet). |
 | Metadata (method parameters, manifests) | JSON | Nested, machine-readable. |
@@ -81,7 +81,10 @@ Failures stay visible in three places:
 
 Combinations known to be impossible are not even attempted. Before `DECONVOLVE`, the pipeline compares each
 method's requirements (`deconv methods --json`, #9) with the reference that pair will actually use, as recorded in
-that reference's `metadata.json` (`has_cells`, `has_metacells`, `n_samples`). Before `EVALUATE`, it checks what each
+that reference's `metadata.json` (`has_cells`, `has_metacells`, `n_samples`), and with the bulk's number of samples
+(`input_manifest.json` from `VALIDATE_INPUTS` for user bulks, `samples` in `benchmark.json` for simulated ones).
+Methods with a non-empty `requires.external` (BayesPrism needs R) are only offered with the container profiles; a
+missing program is an environment error (exit 4), not "not applicable". Before `EVALUATE`, it checks what each
 benchmark kind needs (see `EVALUATE`). Each dropped pair is recorded as `skipped`, with the reason.
 
 ## The DAG
@@ -140,6 +143,10 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 - The ground truth matches the bulk: every sample of the bulk appears in its `truth` or `expected` file, and every
   sample named in a `pairs` or `order` file is a column of the bulk. Otherwise `EVALUATE` would fail for every
   method, or an `order` metric would silently be NaN.
+- The ground-truth labels exist: every `cell_type` of a `truth` file is a cell type of the atlas, and every `group`
+  of an `expected` file is a group defined in `groups`. A typo would otherwise be dropped silently and give a wrong
+  metric. `EVALUATE` repeats the check against the built reference (`Benchmark.check_against`), which also warns
+  about cell types dropped by `min_cells`.
 - Every bulk whose `platform` is listed in `platform_annotations` gets its annotation file, and that file has the
   columns `probe` and `gene`.
 - No `bulk_id` is `simulated_profiles` or `simulated_cells`.
@@ -255,7 +262,9 @@ Runs once per bulk.
   `<name>/` is a directory written by `Benchmark.save` (#10):
   - `bulk.parquet` (genes × mixtures);
   - `truth.tsv` (columns `sample`, `cell_type`, `fraction`);
-  - `benchmark.json` (`name`, `kind`, `notes`, `seed`, parameters);
+  - `benchmark.json`, written last: `format_version`, `deconv_version`, `name`, `kind`, `notes`, `ground_truth`
+    (the file name), `samples`, `n_genes`, `has_reference`, `has_true_maturity`, `extra` and `provenance` (the seed
+    and simulation parameters);
   - `reference/` (only for `cells`): the reference **without** the held-out samples. Every method must use this
     one, not the main reference, or the benchmark is circular. `Reference.with_samples` drops the metacells, so
     `BUILD_METACELLS` rebuilds them for this reference when a requested method needs them (**D10**).
@@ -313,7 +322,11 @@ estimate against one benchmark.
   `Benchmark.save`. For a user benchmark it is the prepared `<id>.bulk.parquet` and the samplesheet's `truth` file,
   and `deconv evaluate` builds the `Benchmark` from them and `meta.benchmark_kind`. `fractions` is every
   `<id>.<method>.fractions.tsv` of that bulk, taken from `DECONVOLVE`, not from `MERGE_FRACTIONS`.
-- `path reference`: needed for `groups` and, for `order`, metacell maturity.
+- `path reference`: needed for `groups` and, for `order`, metacell maturity. It is always the reference this
+  benchmark's pairs were deconvolved with: the benchmark's own reference (with metacells from `BUILD_METACELLS`
+  when needed) if it has one, and the main reference otherwise. `deconv evaluate` loads the benchmark with
+  `load_reference=False` and uses this input, never the copy embedded in the benchmark directory, which has no
+  metacells.
 - `path info` (that bulk's `info.json` and weights files): needed for `order` when the method has metacell weights.
 
 **Outputs**
@@ -367,14 +380,18 @@ metric of each kind with methods in rows and benchmarks in columns, as `Results.
 
 ## Ground-truth files (the samplesheet's `truth` column)
 
-One file per bulk with a benchmark; its columns depend on `benchmark_kind` (#10):
+One file per bulk with a benchmark; its columns depend on `benchmark_kind` (#10). Inside a saved benchmark directory
+the file is named after the kind (`truth.tsv`, `expected.tsv`, `pairs.tsv`, `order.tsv`), and a benchmark with known
+maturity (`maturity_sections`) also has `true_maturity.tsv` (`sample`, `maturity`). Labels are kept exactly as
+written (no trimming); extra columns are ignored. In `truth`, a missing (`sample`, `cell_type`) counts as 0, and a
+sample whose fractions are all 0 is refused.
 
 | `benchmark_kind` | Columns | Meaning |
 |---|---|---|
 | `truth` | `sample`, `cell_type`, `fraction` | known RNA fraction of each cell type in each sample |
 | `expected` | `sample`, `group` | tissue group(s) that should dominate the sample; one row per group |
 | `pairs` | `pair`, `condition` (`A` or `B`), `sample` | samples of the same material under two conditions that should not change it |
-| `order` | `series`, `position`, `sample` | samples of one series in a known order (1 = youngest) |
+| `order` | `series`, `position`, `sample` | samples of one series in a known order (lower = younger; any distinct numbers) |
 
 `expected`, `pairs` and `order` need tissue `groups` in the reference (`BUILD_REFERENCE`). For `order`, methods
 without metacell weights also need a group named `meristem` (see `EVALUATE`).
