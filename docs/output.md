@@ -16,7 +16,7 @@ not published.
 ├── evaluation/                       only if some bulk has a benchmark, or simulations are on
 │   ├── metrics.tsv                   long: benchmark, kind, method, sample, metric, value
 │   ├── summary.tsv                   main metric of each benchmark, methods in rows
-│   └── evaluate_status.tsv           methods whose metrics failed on a benchmark, and why
+│   └── evaluate_status.tsv           methods whose metrics failed, and benchmarks not evaluated, and why
 ├── reference/
 │   └── reference_summary.tsv         cell types: cells, samples, RNA fraction, kept or not
 ├── bulk/

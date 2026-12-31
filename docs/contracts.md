@@ -57,14 +57,16 @@ RNA per cell, and converting between them assumes the bulk's RNA per cell matche
 | Code | Meaning | What the process does |
 |---|---|---|
 | 0 | done | continues |
-| 2 | bad input (missing column, no shared genes, wrong format) | the run stops: the input must be fixed |
+| 1 | environment or unexpected error: a missing optional dependency, or a bug (the traceback is printed, "please report it") | the run stops |
+| 2 | bad input (missing column, no shared genes, wrong format, unreadable file; the message names the file) | the run stops: the input must be fixed |
 | 3 | method not applicable to this input (needs cells, needs ≥ 2 reference samples…) | records `skipped` and continues |
 | 4 | the method failed while running | records `failed` and continues |
 
 Only `DECONVOLVE` records codes 3 and 4 and goes on: it writes its status file and exits 0. `EVALUATE` scores all
 methods of one benchmark in one task, so it always exits 0 and lists the methods whose metrics failed in its status
 file. Every other process stops the run on any non-zero code. A method that fails on one bulk does not stop the
-others, and **the run still ends successfully** (**D3**).
+others, and **the run still ends successfully** (**D3**). Every subcommand creates the parent folders of its output
+files.
 
 A task can also die before `deconv` gets to write a status, for example when it runs out of memory. For that case,
 `DECONVOLVE` and `EVALUATE` use their own error strategy: they retry once on the resource exit codes (130–145 and
@@ -74,18 +76,21 @@ see pipeline_info/trace.txt".
 
 Failures stay visible in three places:
 - `fractions/methods_status.tsv` and `evaluation/evaluate_status.tsv`, which list every pair that was skipped or
-  failed, with the reason;
+  failed, and every benchmark that could not be evaluated, with the reason;
 - the report;
 - a warning that Nextflow prints when the run ends, with the number of skipped and failed pairs and the paths of
   those two files.
 
 Combinations known to be impossible are not even attempted. Before `DECONVOLVE`, the pipeline compares each
 method's requirements (`deconv methods --json`, #9) with the reference that pair will actually use, as recorded in
-that reference's `metadata.json` (`has_cells`, `has_metacells`, `n_samples`), and with the bulk's number of samples
+that reference's `metadata.json` (`has_cells`, `has_metacells`, `n_samples`, and the number of `cell_types` for
+`requires.min_cell_types`, which is 2 for methods that pick marker genes), and with the bulk's number of samples
 (`input_manifest.json` from `VALIDATE_INPUTS` for user bulks, `samples` in `benchmark.json` for simulated ones).
 Methods with a non-empty `requires.external` (BayesPrism needs R) are only offered with the container profiles; a
 missing program is an environment error (exit 4), not "not applicable". Before `EVALUATE`, it checks what each
-benchmark kind needs (see `EVALUATE`). Each dropped pair is recorded as `skipped`, with the reason.
+benchmark kind needs (see `EVALUATE`). Each dropped pair is recorded as `skipped`, with the reason. `deconv run`
+applies the same check (`methods.unmet`) and records `skipped` too, so a pair the filter let through by mistake
+ends the same way.
 
 ## The DAG
 
@@ -132,13 +137,20 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 
 **Inputs**
 - `path samplesheet`: the samplesheet as given.
-- `path reference`: the `.h5ad` atlas (only its metadata is read, in backed mode).
-- `val keys`: `cell_type_key`, `sample_key`, `counts_layer`, and `latent_key` if metacells are needed.
+- `path reference`: the `.h5ad` atlas. Only `obs`, `var` and the names of the layers and `obsm` entries are read
+  (with h5py, not `read_h5ad(backed='r')`, which still loads the layers).
+- `val keys` → `keys.json`: `cell_type_key`, `sample_key`, `counts_layer` (required; `null` means `.X`), and
+  optionally `latent_key` (if metacells are needed) and `maturity_key`.
+- `path groups` (optional): the `groups` table of `BUILD_REFERENCE`, needed to check `expected` ground truths.
+  Without it, an `expected` benchmark only warns.
 - `path platform_annotations` (optional): see `PREPARE_BULK`.
+- `val min_cells`: only used to warn about ground-truth cell types the reference will drop.
 
 **Checks**
-- Every `counts` table can be read and has a gene column and at least one numeric sample column.
-- Sample names are unique within each bulk.
+- Every `counts` table can be read: its first column holds the gene or probe IDs, whatever its name, and the rest
+  are numeric sample columns. Missing and negative values are refused, and so is a sample whose values are all 0.
+  Values that look log-transformed (all ≤ 30 with some non-integers) only warn: methods need linear values.
+- Sample names are unique and non-empty within each bulk, and no sample is called `gene` or `cell_type`.
 - For each `benchmark_kind`, the `truth` file has the columns that kind needs (see "Ground-truth files" below).
 - The ground truth matches the bulk: every sample of the bulk appears in its `truth` or `expected` file, and every
   sample named in a `pairs` or `order` file is a column of the bulk. Otherwise `EVALUATE` would fail for every
@@ -151,14 +163,20 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
   columns `probe` and `gene`.
 - No `bulk_id` is `simulated_profiles` or `simulated_cells`.
 - The atlas has the counts layer, the `obs` columns `cell_type_key` and `sample_key`, and, if needed,
-  `obsm[latent_key]`.
+  `obsm[latent_key]`. A key column that doesn't look like labels (numeric, with NaN, or with more than 1,000
+  values) warns.
+
+Relative paths in the samplesheet are resolved against `--base-dir`, by default the samplesheet's folder (paths in
+`platform_annotations` against that file's folder). The pipeline passes `--base-dir ${launchDir}`, so relative paths
+mean what they mean on the command line.
 
 **Outputs**
-- `samplesheet` → `samplesheet.validated.csv`: the samplesheet with absolute paths and the same columns.
-- `manifest` → `input_manifest.json`: every input file, with its path, size and SHA-256, and for each bulk its
-  number of genes and samples.
+- `samplesheet` → `samplesheet.validated.csv`: the samplesheet with absolute paths and always the six columns
+  (missing optional ones are added empty).
+- `manifest` → `input_manifest.json`: `{format_version, deconv_version, files: [{role, path, size, sha256}],
+  bulks: {<bulk_id>: {n_genes, n_rows, n_samples, samples, platform, gene_map}}, provenance}`.
 
-**Command** `deconv validate --samplesheet … --reference … --keys keys.json --out samplesheet.validated.csv --manifest input_manifest.json`
+**Command** `deconv validate --samplesheet … --reference <atlas.h5ad> --keys keys.json [--groups …] [--platform-annotations …] --min-cells … --base-dir ${launchDir} --out samplesheet.validated.csv --manifest input_manifest.json`
 
 **Stub** copies the samplesheet and writes `{}` to the manifest.
 
@@ -190,7 +208,12 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 - `summary` → `reference_summary.tsv`: one row per cell type, with `cell_type`, `n_cells`, `n_samples`,
   `rna_fraction` and `kept` (`true` if it has at least `min_cells` cells).
 
-**Command** `deconv build-reference --atlas … --cell-type-key … --sample-key … --layer … --cells-per-type … --seed … --out reference/`
+`exclude_genes` is a table with a `gene` column; `groups` is a table with columns `cell_type` and `group`. In the
+summary, `rna_fraction` is each cell type's share of all the atlas's UMIs.
+
+**Command** `deconv build-reference --atlas … --cell-type-key … --sample-key … --layer <counts_layer, or X> --min-cells … --cells-per-type … [--exclude-genes …] [--groups …] --cpm-over common|all --seed … --out reference/ --summary reference_summary.tsv`
+
+`--out` must be a new or empty directory (as for `metacells` and `simulate`).
 
 **Stub** writes the minimal `reference/metadata.json` above and a summary with only the header.
 
@@ -218,18 +241,24 @@ free of circularity.
 The output is a **new directory**, never the input one: the staged `reference/` is a link to its producer's work
 directory (`BUILD_REFERENCE` or `SIMULATE_BENCHMARKS`), and Nextflow does not stop a task from writing through it.
 Doing so would silently change another task's output and break `-resume`. `Reference.save` refuses to overwrite a
-path that is a symbolic link. The `provenance` of the input reference is carried over (read with `read_metadata`),
-with the metacell parameters added.
+path that is a symbolic link, and `deconv metacells` refuses an `--out` that is the input or inside it, comparing
+resolved paths so a staged link is checked against its target. The `provenance` of the input reference is carried
+over (read with `read_metadata`), with the metacell parameters added under `provenance.metacells`.
 
-**Command** `deconv metacells --atlas … --reference reference/ --latent-key … --seed … --out reference_mc/`
+Only the cells of the reference's samples and kept cell types are used. The atlas keys and layer default to those
+recorded in the reference's provenance; an atlas whose cell counts per (sample, cell type) differ from the
+reference's is refused. With `maturity_key`, each metacell's `maturity` is the mean over its cells.
+
+**Command** `deconv metacells --atlas … --reference reference/ --latent-key … --cells-per-metacell … [--maturity-key …] --seed … --out reference_mc/`
 
 ### PREPARE_BULK (#14)
 
 Runs once per bulk.
 
 **Inputs**
-- `tuple val(meta), path(counts)`: one bulk table, with a gene column then sample columns, raw counts or the
-  platform's expression values.
+- `tuple val(meta), path(counts)`: one bulk table, with an ID column (genes or probes) then sample columns, with
+  **linear** values: raw counts, TPM or non-log intensities. Log-transformed values (for example RMA log2) must be
+  converted back first.
 - `path reference`: used only for its gene list.
 - `path gene_map` (optional): for microarrays, a table with columns `probe` and `gene`. It comes from the param
   `platform_annotations`, a table with columns `platform` and `annotation` (path) that is written once per platform
@@ -240,15 +269,21 @@ Runs once per bulk.
 **What it does**
 1. Maps IDs to the reference's gene IDs: probes to genes through `gene_map`, then sums duplicated genes.
 2. Keeps the values as they are. Every method converts to CPM over the shared genes itself.
-3. Fails with code 2 below `min_overlap`.
+3. Fails with code 2 when no gene is shared, below `min_overlap`, on negative values, or when a sample is all 0
+   over the shared genes. Values that look log-transformed only warn. The overlap report is still written whenever
+   the overlap can be computed.
+
+A probe mapped to several genes counts for each of them. Every mapped gene is kept, not only the shared ones.
 
 **Outputs**
-- `bulk` → `tuple val(meta), path("${meta.id}.bulk.parquet")`, with genes as rows (index `gene`) and samples as
-  columns.
+- `bulk` → `tuple val(meta), path("${meta.id}.bulk.parquet")`: a `gene` column, then one column per sample (as
+  `bulk.parquet` in a benchmark).
 - `overlap` → `${meta.id}.overlap.tsv`: one row, with `bulk_id`, `n_genes_input`, `n_genes_mapped`,
   `n_genes_shared`, `fraction_of_reference` and `n_samples`.
 
 **Command** `deconv prepare-bulk --counts … --reference reference/ [--gene-map …] --min-overlap … --out <id>.bulk.parquet --report <id>.overlap.tsv`
+
+The `bulk_id` of the report comes from `--out`, which must end in `.bulk.parquet`.
 
 ### SIMULATE_BENCHMARKS (#17, optional)
 
@@ -269,7 +304,11 @@ Runs once per bulk.
     one, not the main reference, or the benchmark is circular. `Reference.with_samples` drops the metacells, so
     `BUILD_METACELLS` rebuilds them for this reference when a requested method needs them (**D10**).
 
-**Command** `deconv simulate --reference reference/ --kind profiles|cells --n … --seed … --out <name>/`
+**Command** `deconv simulate --reference reference/ --kind profiles|cells --n <n_mixtures> --seed … [--concentration …] [--noise …] [--held-out-samples a,b] [--cells-per-mixture …] [--name …] --out <name>/`
+
+`--held-out-samples` is comma-separated and defaults to the last sample; `cells` needs cells in the reference
+(exit 2 otherwise). The embedded reference's provenance is the main one plus `simulate.held_out_samples`. The
+default name is `simulated_profiles` or `simulated_cells`, and `--out` must be a new or empty directory.
 
 Simulated bulks already use the reference's gene IDs, so they skip `PREPARE_BULK` and go straight to `DECONVOLVE`.
 
@@ -286,14 +325,20 @@ recorded as `failed`, and the run goes on (**D3**).
 **Outputs**
 - `fractions` → `tuple val(meta), path("${meta.id}.${meta.method}.fractions.tsv")`, wide: a `cell_type` column, then
   one column per sample; each sample column sums to 1.
-- `info` → `${meta.id}.${meta.method}.info.json`: the method's parameters, `n_genes`, the `deconv` version,
-  run time, and everything in `info_` that is JSON-serialisable. Large tables (for example metacell `weights`) go in
-  `${meta.id}.${meta.method}.weights.parquet` (**D5**).
-- `status` → `${meta.id}.${meta.method}.status.json`: `{bulk_id, method, status: ok|skipped|failed, message}`.
-  It is always written. On `skipped` or `failed` there is no fractions file and no info file, so `fractions`,
-  `info` and the weights file are declared `optional: true`.
+- `info` → `${meta.id}.${meta.method}.info.json`: `bulk_id`, `method`, `class`, `params`, `n_genes`,
+  `n_genes_shared`, `samples`, `deconv_version`, `run_time_s`, `weights_file`, `info` (everything in `info_` that
+  is JSON-serialisable; tables of up to 10,000 values as nested objects) and `info_left_out`. Larger tables (for
+  example metacell `weights`) go in `${meta.id}.${meta.method}.weights.parquet` (**D5**).
+- `status` → `${meta.id}.${meta.method}.status.json`: `{bulk_id, method, status: ok|skipped|failed, message,
+  exit_code}`, plus `traceback` on `failed`; `message` is one line. It is always written, last. On `skipped` or
+  `failed` there is no fractions file and no info file, so `fractions`, `info` and the weights file are declared
+  `optional: true`. An estimate that is not finite, non-negative and summing to 1 (± 1e-6) per sample is `failed`.
 
-**Command** `deconv run --method <name> --params params.json --reference reference/ --bulk <bulk> --out <prefix>`
+**Command** `deconv run --method <name> [--params params.json|'<json>'] --reference reference/ --bulk <bulk.parquet or benchmark dir> [--seed …] --out ${meta.id}.${meta.method}`
+
+`--out` must be exactly `<bulk_id>.<method>`: `merge` and `evaluate` take both from the file names. `--seed`
+overrides the seed of methods that have one; a different seed in `--params` is bad input. Exit 2, with no status
+file, for an unknown method or parameter, bad JSON, a bulk sharing no genes with the reference, or a bad `--out`.
 
 **Labels** `process_medium` by default; BayesPrism gets `process_high`.
 
@@ -309,6 +354,12 @@ recorded as `failed`, and the run goes on (**D3**).
 - `fractions` → `fractions.tsv`, long, one row per (bulk, sample, method, cell type): `bulk_id`, `sample`,
   `method`, `cell_type`, `fraction`.
 - `status` → `methods_status.tsv`: `bulk_id`, `method`, `status` (`ok`, `skipped` or `failed`), `reason`.
+
+`planned.json` is a list of `{bulk_id, method}` and `skipped.json` a list of `{bulk_id, method, reason}`. Status
+files are keyed by their name (`<bulk_id>.<method>.status.json`), which must match their content. Pairs not in
+`planned.json` are kept, with a warning. Rows are sorted by (`bulk_id`, `method`), and `reason` is empty for `ok`.
+Exit 2 for an `ok` status without its fractions file, a fractions file whose status is not `ok`, or a duplicated
+pair.
 
 **Command** `deconv merge --fractions … --status … --planned planned.json --skipped skipped.json --out fractions.tsv --status-out methods_status.tsv`
 
@@ -332,8 +383,15 @@ estimate against one benchmark.
 **Outputs**
 - `metrics` → `${meta.id}.metrics.tsv`, long, one row per (method, sample or pair or series, metric): `benchmark`,
   `kind`, `method`, `sample`, `metric`, `value` (**D6**).
-- `status` → `${meta.id}.evaluate_status.json`: the methods whose metrics failed, with the message. The task exits
-  0 either way. This is the same behaviour as `evaluation.compare`, and the run goes on (**D3**).
+- `status` → `${meta.id}.evaluate_status.json`: `{benchmark, kind, scored: [methods], failed: [{method,
+  message}]}`. The task exits 0 either way. This is the same behaviour as `evaluation.compare`, and the run goes on
+  (**D3**). A fractions file that can't be read or lacks a benchmark sample is a metric failure of that method, not
+  bad input. In `value`, booleans become 1 and 0, and the text fields of `order` are left out.
+
+The bulk part of every `--fractions` and `--info` file name must be the benchmark's name (exit 2 otherwise), and at
+least one fractions file is needed. A benchmark with no `ok` pair gets no `EVALUATE` task at all (Nextflow creates
+none for an empty group); `MERGE_METRICS` records it instead (see below). Ground-truth labels missing from the
+reference are bad input (`Benchmark.check_against`).
 
 Benchmarks that can't be scored are dropped beforehand:
 - `expected`, `pairs` and `order` need `groups` in the reference;
@@ -341,12 +399,19 @@ Benchmarks that can't be scored are dropped beforehand:
   `maturity` column; otherwise it uses minus the fraction of a group named exactly `meristem`, which `groups` must
   then define.
 
-**Command** `deconv evaluate --benchmark <dir> --reference reference/ --fractions … --info … --out <id>.metrics.tsv`
+**Command** `deconv evaluate --benchmark <dir> --reference reference/ --fractions … [--info …] --out <id>.metrics.tsv`
+for a simulated benchmark, and `deconv evaluate --benchmark <id>.bulk.parquet --truth <file> --kind <benchmark_kind>
+--reference reference/ --fractions … [--info …] --out <id>.metrics.tsv` for a user one (its name is the bulk file
+name without `.bulk.parquet`). `--status-out` defaults to `<id>.evaluate_status.json` next to `--out`.
 
 Then `MERGE_METRICS` concatenates the per-benchmark files into `metrics.tsv` and writes `summary.tsv`, the main
-metric of each kind with methods in rows and benchmarks in columns, as `Results.summary()` does. It also gathers the
-`evaluate_status.json` files into `evaluate_status.tsv` (`benchmark`, `method`, `message`)
-(`deconv merge --metrics … --evaluate-status … --out metrics.tsv --summary summary.tsv --status-out evaluate_status.tsv`).
+metric of each kind with `method` first and one column per `"<benchmark> (<metric>)"`, as `Results.summary()` does;
+methods whose metrics all failed are only in the status. It also gathers the `evaluate_status.json` files into
+`evaluate_status.tsv` (`benchmark`, `method`, `message`). With `--planned planned_benchmarks.json` (a list of
+benchmark names), a planned benchmark without a status file gets one row with an empty `method` and the message
+"not evaluated: no method produced fractions for this benchmark, or its evaluate task was killed before writing a
+status", and a warning
+(`deconv merge --metrics … --evaluate-status … --planned planned_benchmarks.json --out metrics.tsv --summary summary.tsv --status-out evaluate_status.tsv`).
 
 ### PLOT (#21, optional, Arabidopsis only)
 
@@ -357,7 +422,7 @@ metric of each kind with methods in rows and benchmarks in columns, as `Results.
 **Outputs**
 - `plots` → `plots/<bulk_id>/<method>.pdf` (and `.png`): one root cross-section panel per sample.
 
-**Command** `deconv plot --fractions fractions.tsv --out plots/`
+**Command** `deconv plot --fractions fractions.tsv --out plots/ [--formats pdf png]`
 
 ### REPORT (#21)
 
@@ -418,7 +483,8 @@ Decided (2026-12-30):
   what `evaluation.compare` does. Failures stay visible in `methods_status.tsv`, in the report, and in a warning
   printed when the run ends. Tasks killed for resources are retried once and then ignored, so they follow the
   same rule. Also considered: stopping at once (loses the tasks still running), stopping after the running tasks
-  finish, and going on but ending the run with an error.
+  finish, and going on but ending the run with an error. Refined in #8: a benchmark that no method could be scored
+  on is listed in `evaluate_status.tsv` as not evaluated, so it doesn't vanish from the results.
 - **D4. `cpm_over` is a reference parameter**, set in `BUILD_REFERENCE`, because that's where `deconv` keeps it.
   #14 listed it under `PREPARE_BULK`.
 - **D5. Large `info_` tables go in separate parquet files** (`<bulk_id>.<method>.weights.parquet`), and `info.json`
