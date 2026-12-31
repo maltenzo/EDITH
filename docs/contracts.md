@@ -1,7 +1,7 @@
 # Process contracts (draft)
 
 > **Status: draft for review (#6).** Decisions are marked **D1, D2, …** and listed at the end. Nothing here is
-> implemented yet. The `deconv` subcommands are the ones planned in maltenzo/deconv for v0.2.0 (EDITH #7–#10).
+> implemented yet. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
 
 Every process does one thing: it calls one `deconv` subcommand, reads files and writes files. `WRITE_MANIFESTS`,
 which is bookkeeping, is the one exception. This document fixes what each process receives and produces, so modules
