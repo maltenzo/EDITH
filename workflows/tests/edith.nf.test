@@ -22,9 +22,10 @@ nextflow_workflow {
                 )
                 input[1] = file(params.reference)
                 input[2] = [cell_type_key: 'cell_type', sample_key: 'sample', counts_layer: null]
-                input[3] = 200
+                input[3] = [min_cells: 200, cells_per_type: 0, cpm_over: 'common', seed: 0]
                 input[4] = []
                 input[5] = []
+                input[6] = []
                 '''
             }
         }
@@ -36,7 +37,10 @@ nextflow_workflow {
                 [[id: 'a,1', platform: 'rnaseq', gene_id_type: null, benchmark_kind: null, simulated: false], "$data/bulk_a.tsv".toString(), []],
                 [[id: 'b', platform: null, gene_id_type: 'agi', benchmark_kind: 'truth', simulated: false], "$data/bulk_b.tsv".toString(), "$data/truth_b.tsv".toString()],
             ]
-            assert workflow.out.reference == ["$data/stub_reference.h5ad".toString()]
+            assert workflow.out.atlas == ["$data/stub_reference.h5ad".toString()]
+            assert workflow.out.reference.size() == 1
+            assert path(workflow.out.reference[0]).resolve('metadata.json').json.n_samples == 2
+            assert workflow.out.versions.size() == 2
         }
     }
 
@@ -59,9 +63,10 @@ nextflow_workflow {
                 )
                 input[1] = file(params.reference)
                 input[2] = [cell_type_key: 'cell_type', sample_key: 'sample', counts_layer: null]
-                input[3] = 200
+                input[3] = [min_cells: 200, cells_per_type: 0, cpm_over: 'common', seed: 0]
                 input[4] = []
-                input[5] = [['ATH1', counts]]
+                input[5] = []
+                input[6] = [['ATH1', counts]]
                 '''
             }
         }

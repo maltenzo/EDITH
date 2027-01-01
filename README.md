@@ -9,7 +9,8 @@ It orchestrates the [`deconv`](https://github.com/maltenzo/deconv) Python packag
 AnnData atlas, runs every deconvolution method on every bulk dataset in parallel, evaluates the methods on
 benchmarks with known answers, and writes a report with full provenance.
 
-> **Status:** in development. The pipeline checks its inputs (`VALIDATE_INPUTS`); no deconvolution yet.
+> **Status:** in development. The pipeline checks its inputs (`VALIDATE_INPUTS`) and builds the reference from the
+> atlas (`BUILD_REFERENCE`); no deconvolution yet.
 > See the [roadmap](docs/ROADMAP.md) and the [milestones](https://github.com/maltenzo/EDITH/milestones).
 
 ## Quick check
@@ -35,6 +36,11 @@ nextflow run . -profile apptainer --input samplesheet.csv --reference atlas.h5ad
 `counts`; give another with `--counts_layer`, or `--counts_layer X` if they are in `.X`. Use `-profile docker` on a
 machine with Docker.
 
+Building the reference asks for 16 GB of memory, and 32 GB if it is retried, and Nextflow refuses a task that asks for
+more than the machine has. On a smaller machine, cap the requests in a file passed with `-c`, for example
+`process.resourceLimits = [memory: 14.GB]`; the atlas must still fit (see
+[`docs/contracts.md`](docs/contracts.md#build_reference-13)).
+
 The samplesheet (`.csv` or `.tsv`) has one row per bulk dataset: `bulk_id`, `counts` (genes × samples table) and,
 optionally, `platform`, `gene_id_type`, `benchmark_kind` (`truth`, `expected`, `pairs` or `order`) and `truth` (the
 file that benchmark needs; see [`docs/contracts.md`](docs/contracts.md#ground-truth-files-the-samplesheets-truth-column)).
@@ -52,12 +58,12 @@ with Nextflow and nf-test pinned and checksum-verified (`.github/actions/setup-n
 main.nf                 entry point: help, parameter and samplesheet validation (nf-schema)
 workflows/edith.nf      the EDITH workflow, and its nf-test in workflows/tests/
 subworkflows/local/     subworkflows (none yet)
-modules/local/          one directory per process, with its nf-test
+modules/local/          one directory per process, with its nf-test; functions.nf has the functions they share
 conf/                   base.config (resource labels), test, apptainer, docker and deepthought profiles
 nextflow_schema.json    pipeline parameters
 assets/                 columns of the samplesheet and of the platform annotations
 tests/main.nf.test      nf-test pipeline tests
-tests/modules/          synthetic atlas for the tests, made with deconv
+tests/modules/          helpers for the tests: a synthetic atlas made with deconv, checks in Python
 tests/data/             tiny synthetic test inputs
 .github/                CI workflow, Nextflow setup action, issue and PR templates
 docs/                   roadmap, decisions, attribution

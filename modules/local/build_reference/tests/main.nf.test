@@ -1,0 +1,112 @@
+// Every option differs from its default and changes the result on UNUSUAL_ATLAS, so one that is not passed is noticed.
+// `params.change` changes one of them.
+def inputs = '''
+    input[0] = UNUSUAL_ATLAS.out.atlas
+    input[1] = [
+        cell_type_key: 'the "cell" type\\'s $HOME',
+        sample_key: '-sample id',
+        counts_layer: 'ambient "corrected" counts',
+        allow_non_integer: true,
+        min_cells: 150,
+        cells_per_type: 20,
+        cpm_over: 'all',
+        seed: 7,
+    ] + params.change
+    input[2] = UNUSUAL_ATLAS.out.groups
+    input[3] = UNUSUAL_ATLAS.out.exclude_genes
+'''
+
+nextflow_process {
+
+    name "BUILD_REFERENCE"
+    script "../main.nf"
+    process "BUILD_REFERENCE"
+
+    setup {
+        run("SYNTHETIC_ATLAS") {
+            script "../../../../tests/modules/synthetic_atlas.nf"
+        }
+        run("UNUSUAL_ATLAS") {
+            script "../../../../tests/modules/reference_check.nf"
+            process {
+                '''
+                input[0] = SYNTHETIC_ATLAS.out.atlas
+                '''
+            }
+        }
+    }
+
+    test("Writes the reference and publishes only the summary") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [:]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.success
+            def metadata = path(process.out.reference[0]).resolve('metadata.json').json
+            assert metadata.n_samples == 3
+            assert metadata.has_cells
+            assert !metadata.has_metacells
+            assert metadata.cell_types.size() == 11
+            assert !('Cortex' in metadata.cell_types)
+            assert metadata.provenance.seed == 7
+
+            def rows = path(process.out.summary[0]).readLines()*.split('\t')
+            assert rows[0] == ['cell_type', 'n_cells', 'n_samples', 'rna_fraction', 'kept']
+            def summary = rows.drop(1).collectEntries { row -> [row[0], row] }
+            assert summary.size() == 12
+            assert summary.Cortex[1] == '100' && summary.Cortex[4] == 'false'
+            assert summary.Endodermis[1] == '180' && summary.Endodermis[4] == 'true'
+
+            assert path(process.out.versions[0]).text ==~ /(?s)"BUILD_REFERENCE":\n    deconv: \d+\.\d+\.\d+\n    python: 3\.\d+\.\d+\n/
+            assert path("$outputDir/reference").list()*.fileName*.toString() == ['reference_summary.tsv']
+        }
+    }
+
+    test("Fails: counts that look log-normalised, without allow_non_integer") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [allow_non_integer: false]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("looks log-normalised")
+        }
+    }
+
+    test("Stub") {
+        tag "stub"
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [:]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.reference[0]).list()*.fileName*.toString() == ['metadata.json']
+            assert path(process.out.reference[0]).resolve('metadata.json').json == [
+                format_version: 1, has_cells: false, has_metacells: false, n_samples: 2,
+                samples: ['stub_1', 'stub_2'], cell_types: ['stub_a', 'stub_b'],
+            ]
+            assert path(process.out.summary[0]).text == 'cell_type\tn_cells\tn_samples\trna_fraction\tkept\n'
+            assert path(process.out.versions[0]).text.contains('deconv: stub')
+        }
+    }
+}

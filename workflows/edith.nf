@@ -6,6 +6,7 @@
  */
 
 include { VALIDATE_INPUTS } from '../modules/local/validate_inputs/main'
+include { BUILD_REFERENCE } from '../modules/local/build_reference/main'
 
 // The path of a file named inside a table, without symlinks: the one that exists in the container too, where only
 // the declared inputs are mounted.
@@ -19,10 +20,11 @@ def realPath(path) {
 workflow EDITH {
     take:
     ch_samplesheet       // channel: [ meta, counts, truth ] per samplesheet row (assets/schema_input.json)
-    atlas                // path: single-cell reference atlas (.h5ad)
+    atlas_file           // path: single-cell reference atlas (.h5ad); not `atlas`, which the emit of that name would overwrite
     keys                 // map: cell_type_key, sample_key, counts_layer (null: .X), latent_key, maturity_key, allow_non_integer
-    min_cells            // integer: cells a cell type needs to be in the reference
+    reference_options    // map: min_cells, cells_per_type, cpm_over, seed
     groups               // path: table cell_type, group; [] if none
+    exclude_genes        // path: table with a gene column; [] if none
     platform_annotations // list: [ platform, annotation ] per row (assets/schema_platform_annotations.json); [] if none
 
     main:
@@ -50,11 +52,11 @@ workflow EDITH {
     VALIDATE_INPUTS(
         ch_rows,
         ch_rows.map { rows -> (rows.collectMany { row -> [row.counts, row.truth] } + annotations*.annotation).findAll().unique() },
-        atlas,
+        atlas_file,
         keys,
         groups,
         annotations,
-        min_cells,
+        reference_options.min_cells,
     )
 
     // deconv's warnings (e.g. a bulk that looks log-transformed) would otherwise stay in the work directory
@@ -77,10 +79,19 @@ workflow EDITH {
             ]
             [meta, file(row.counts), row.truth ? file(row.truth) : []]
         }
-    ch_reference = VALIDATE_INPUTS.out.manifest.map { _manifest -> atlas }
+    ch_atlas = VALIDATE_INPUTS.out.manifest.map { _manifest -> atlas_file }
+
+    // Only the keys it uses: a change in the others must not rebuild the reference on -resume
+    BUILD_REFERENCE(
+        ch_atlas,
+        keys.subMap(['cell_type_key', 'sample_key', 'counts_layer', 'allow_non_integer']) + reference_options,
+        groups,
+        exclude_genes,
+    )
 
     emit:
-    bulks     = ch_bulks     // channel: [ meta, counts, truth ] per bulk; truth is [] if none
-    reference = ch_reference // value channel: the atlas
-    versions  = VALIDATE_INPUTS.out.versions
+    bulks     = ch_bulks // channel: [ meta, counts, truth ] per bulk; truth is [] if none
+    atlas     = ch_atlas // value channel: the atlas, once the checks passed
+    reference = BUILD_REFERENCE.out.reference // value channel: the built reference (directory)
+    versions  = VALIDATE_INPUTS.out.versions.mix(BUILD_REFERENCE.out.versions)
 }
