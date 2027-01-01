@@ -1,8 +1,8 @@
 # Output (draft)
 
 > **Status: draft for review (#6).** The file formats are defined in [`contracts.md`](contracts.md). So far the
-> pipeline writes only `pipeline_info/input_manifest.json`, `pipeline_info/samplesheet.validated.csv` and
-> `reference/reference_summary.tsv`.
+> pipeline writes only `pipeline_info/input_manifest.json`, `pipeline_info/samplesheet.validated.csv`,
+> `reference/reference_summary.tsv` and `bulk/<bulk_id>.overlap.tsv`.
 
 Everything EDITH publishes goes under `--outdir`. Intermediate files stay in the Nextflow work directory and are
 not published.

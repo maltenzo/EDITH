@@ -7,17 +7,28 @@ def writeInputs = { launchDir, dir2 ->
         f.text = lines*.join('\t').join('\n') + '\n'
         f.path
     }
-    def bulk = { n -> [['gene', 'S1', 'S2'], ['G0001', n, 30], ['G0002', 4, 50]] }
-    def other_counts = write(dir2, 'counts.tsv', bulk(200))
+    // Row i of each table is the gene (or the probe) number i of the atlas
+    def rows = { prefix, n, s1, s2 -> (0..<n).collect { i -> [sprintf('%s%04d', prefix, i), s1, s2] } }
+    def annotation = { n -> [['probe', 'gene']] + (0..<n).collect { i -> [sprintf('p%04d', i), sprintf('G%04d', i)] } }
+    def other_counts = write(dir2, 'counts.tsv', [['probe', 'S1', 'S2']] + rows('p', 400, 200, 30))
     def other_truth = write(dir2, 'truth.tsv', [['sample', 'group'], ['S1', 'outer'], ['S2', 'inner']])
-    write(launchDir, 'data/counts.tsv', bulk(100))
+    // Values that look log-transformed: in 001 only over the genes of the atlas, in chip2 over the whole table
+    write(launchDir, 'data/counts.tsv', [['gene', 'S1', 'S2'], ['spike_in', 1000, 1000]] + rows('G', 240, 1.5, 2.5))
+    write(launchDir, 'data/chip2.tsv', [['probe', 'S1', 'S2']] + rows('p', 400, 1.5, 2.5))
+    write(launchDir, 'data/mapped.tsv', [['gene', 'S1', 'S2']] + rows('G', 360, 200, 30))
     write(launchDir, 'groups/table.tsv', [['cell_type', 'group'], ['Cortex', 'outer'], ['Endodermis', 'inner']])
     write(launchDir, 'exclude/table.tsv', [['gene'], ['G0003']])
-    write(launchDir, 'annotations.tsv', [['platform', 'annotation'], ['ATH1', write(dir2, 'ath1.tsv', [['probe', 'gene'], ['p1', 'G0001']])]])
+    write(launchDir, 'annotations.tsv', [
+        ['platform', 'annotation'],
+        ['chip2', write(dir2, 'chip2.tsv', annotation(300))], // the same file name as the counts
+        ['ATH1', write(dir2, 'ath1.tsv', annotation(330))],
+    ])
     write(launchDir, 'samplesheet.tsv', [
-        ['bulk_id', 'counts', 'platform', 'benchmark_kind', 'truth'],
-        ['001', 'data/counts.tsv', '', '', ''],
-        ['other', other_counts, 'ATH1', 'expected', other_truth],
+        ['bulk_id', 'counts', 'platform', 'gene_id_type', 'benchmark_kind', 'truth'],
+        ['001', 'data/counts.tsv', '', '', '', ''],
+        ['other', other_counts, 'ATH1', '', 'expected', other_truth],
+        ['chip2', 'data/chip2.tsv', 'chip2', 'probe', '', ''],
+        ['mapped', 'data/mapped.tsv', 'ATH1', 'agi', '', ''], // gene IDs already
     ])
 }
 
@@ -34,6 +45,13 @@ def makeAtlas = { projectDir, launchDir ->
     def run = new ProcessBuilder(command).directory(dir).redirectErrorStream(true).start()
     def output = run.inputStream.text
     assert run.waitFor() == 0 : output
+}
+
+// The metadata.json of each reference built in `workDir`, once even if later tasks link to it
+def builtReferences = { workDir ->
+    def files = [] as Set
+    new File(workDir.toString()).eachFileRecurse { f -> if (f.path.endsWith('/reference/metadata.json')) files << f.canonicalPath }
+    files.collect { f -> path(f).json }
 }
 
 nextflow_pipeline {
@@ -54,10 +72,11 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            assert workflow.trace.tasks()*.name == ['EDITH:VALIDATE_INPUTS', 'EDITH:BUILD_REFERENCE']
+            assert workflow.trace.tasks()*.name.toSorted() == ['EDITH:BUILD_REFERENCE', 'EDITH:PREPARE_BULK (bulk_a)', 'EDITH:PREPARE_BULK (bulk_b)', 'EDITH:VALIDATE_INPUTS']
             assert path("$outputDir/pipeline_info/samplesheet.validated.csv").text.contains("${projectDir}/tests/data/bulk_a.tsv")
             assert path("$outputDir/pipeline_info/input_manifest.json").json.bulks.keySet() == ['bulk_a', 'bulk_b'] as Set
             assert path("$outputDir/reference").list()*.fileName*.toString() == ['reference_summary.tsv']
+            assert path("$outputDir/bulk").list()*.fileName*.toString().toSorted() == ['bulk_a.overlap.tsv', 'bulk_b.overlap.tsv']
         }
     }
 
@@ -143,6 +162,7 @@ nextflow_pipeline {
                 cpm_over             = "all"
                 seed                 = 3
                 platform_annotations = "annotations.tsv"
+                min_overlap          = 0.3
                 outdir               = "$outputDir"
             }
         }
@@ -154,6 +174,8 @@ nextflow_pipeline {
                 'bulk_id,counts,platform,gene_id_type,benchmark_kind,truth',
                 "001,${new File(launchDir.toString()).canonicalPath}/data/counts.tsv,,,,",
                 "other,${other}/counts.tsv,ATH1,,expected,${other}/truth.tsv",
+                "chip2,${new File(launchDir.toString()).canonicalPath}/data/chip2.tsv,chip2,probe,,",
+                "mapped,${new File(launchDir.toString()).canonicalPath}/data/mapped.tsv,ATH1,agi,,",
             ]*.toString()
             def manifest = path("$outputDir/pipeline_info/input_manifest.json").json
             assert manifest.bulks['001'].samples == ['S1', 'S2']
@@ -161,9 +183,7 @@ nextflow_pipeline {
             assert manifest.provenance.keys.counts_layer == null
 
             // The built reference is not published: its metadata is in the task's work directory
-            assert workflow.trace.tasks()*.name == ['EDITH:VALIDATE_INPUTS', 'EDITH:BUILD_REFERENCE']
-            def metadata = []
-            new File(workDir.toString()).eachFileRecurse { f -> if (f.path.endsWith('/reference/metadata.json')) metadata << path(f.path).json }
+            def metadata = builtReferences(workDir)
             assert metadata.size() == 1
             assert metadata[0].min_cells == 250
             assert metadata[0].groups == [Cortex: 'outer', Endodermis: 'inner']
@@ -172,6 +192,22 @@ nextflow_pipeline {
             assert metadata[0].provenance.subMap(['layer', 'allow_non_integer', 'cells_per_type', 'seed']) == [layer: null, allow_non_integer: true, cells_per_type: 5, seed: 3]
             assert path("$outputDir/reference").list()*.fileName*.toString() == ['reference_summary.tsv']
             assert path("$outputDir/reference/reference_summary.tsv").readLines().size() == 13
+
+            // Each bulk with the annotation of its platform, except mapped, whose IDs are genes; 001 is below the default min_overlap
+            def reports = path("$outputDir/bulk").list().collectEntries { f -> [f.fileName.toString(), f.readLines()[1].split('\t').toList()] }
+            assert reports == [
+                '001.overlap.tsv': ['001', '241', '241', '240', '0.4', '2'],
+                'other.overlap.tsv': ['other', '400', '330', '330', '0.55', '2'],
+                'chip2.overlap.tsv': ['chip2', '400', '300', '300', '0.5', '2'],
+                'mapped.overlap.tsv': ['mapped', '360', '360', '360', '0.6', '2'],
+            ]
+
+            // One warning per bulk: what the input checks already said is not repeated. Read from the log, since
+            // Nextflow does not print warnings when an AI agent runs it
+            def warnings = new File("$metaDir/nextflow.log").readLines().findAll { line -> line.contains(' WARN ') && line.contains('looks log-transformed') }
+            assert warnings.size() == 2
+            assert warnings.any { line -> line.contains("/data/chip2.tsv: every value is <= 30") }
+            assert warnings.any { line -> line.contains("bulk '001', in the genes it shares with the reference: ") }
         }
 
         cleanup {
@@ -196,9 +232,8 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            def layers = []
-            new File(workDir.toString()).eachFileRecurse { f -> if (f.path.endsWith('/reference/metadata.json')) layers << path(f.path).json.provenance.layer }
-            assert layers == ['counts']
+            assert builtReferences(workDir)*.provenance*.layer == ['counts']
+            assert workflow.trace.tasks()*.name.toSorted() == ['EDITH:BUILD_REFERENCE', 'EDITH:PREPARE_BULK (bulk_a)', 'EDITH:PREPARE_BULK (bulk_b)', 'EDITH:VALIDATE_INPUTS']
         }
     }
 }

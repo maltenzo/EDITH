@@ -1,0 +1,81 @@
+// The values of the outputs are tested in values.nf.test.
+def inputs = '''
+    input[0] = [[id: 'bulk'], file("${params.test_data_dir}/prepare_bulk/${params.counts}"), []]
+    input[1] = TINY_REFERENCE.out.reference
+    input[2] = params.minimum
+'''
+
+nextflow_process {
+
+    name "PREPARE_BULK"
+    script "../main.nf"
+    process "PREPARE_BULK"
+
+    setup {
+        run("TINY_REFERENCE") {
+            script "../../../../tests/modules/prepare_bulk_check.nf"
+        }
+    }
+
+    test("Fails: fewer genes of the reference than min_overlap") {
+        tag "container"
+
+        when {
+            params {
+                outdir  = "$outputDir"
+                counts  = 'rnaseq.csv'
+                minimum = 0.6
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("2 of the reference's 4 genes are in the bulk (50.0%), below --min-overlap 60%")
+        }
+    }
+
+    test("Fails: no gene of the reference, even if min_overlap is 0") {
+        tag "container"
+
+        when {
+            params {
+                outdir  = "$outputDir"
+                counts  = 'microarray.tsv'
+                minimum = 0
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("no gene of the bulk is in the reference (4 genes); does it need a gene map (probes to genes)?")
+        }
+    }
+
+    test("Stub") {
+        tag "stub"
+        options "-stub-run"
+
+        when {
+            params {
+                outdir  = "$outputDir"
+                counts  = 'rnaseq.csv'
+                minimum = 0.5
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.success
+            def (meta, bulk) = process.out.bulk[0]
+            assert meta == [id: 'bulk']
+            assert path(bulk).fileName.toString() == 'bulk.bulk.parquet'
+            def bytes = path(bulk).bytes
+            assert new String(bytes, 0, 4) == 'PAR1' && new String(bytes, bytes.length - 4, 4) == 'PAR1'
+            assert path(process.out.overlap[0]).text == 'bulk_id\tn_genes_input\tn_genes_mapped\tn_genes_shared\tfraction_of_reference\tn_samples\n'
+            assert path(process.out.versions[0]).text.contains('deconv: stub')
+            assert path("$outputDir/bulk").list()*.fileName*.toString() == ['bulk.overlap.tsv']
+        }
+    }
+}

@@ -1,7 +1,7 @@
 # Process contracts (draft)
 
 > **Status: draft for review (#6).** Decisions are marked **D1, D2, …** and listed at the end.
-> Implemented so far: `VALIDATE_INPUTS` and `BUILD_REFERENCE`. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
+> Implemented so far: `VALIDATE_INPUTS`, `BUILD_REFERENCE` and `PREPARE_BULK`. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
 
 Every process does one thing: it calls one `deconv` subcommand, reads files and writes files. `WRITE_MANIFESTS`,
 which is bookkeeping, is the one exception. This document fixes what each process receives and produces, so modules
@@ -175,10 +175,9 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
   of an `expected` file is a group defined in `groups`. A typo would otherwise be dropped silently and give a wrong
   metric. `EVALUATE` repeats the check against the built reference (`Benchmark.check_against`), which also warns
   about cell types dropped by `min_cells`.
-- Every bulk whose `platform` is listed in `platform_annotations` gets its annotation file, and that file has the
-  columns `probe` and `gene`. A bulk whose `gene_id_type` is `probe` and whose `platform` is not listed (or that has
-  no table to look in) warns, because it is probably a typo; this check is in the workflow. `probe` is the only value
-  of `gene_id_type` with an effect.
+- The annotation file of every platform listed in `platform_annotations` has the columns `probe` and `gene`. A
+  bulk whose `gene_id_type` is `probe` and whose `platform` is not listed (or that has no table to look in) warns,
+  because it is probably a typo; this check is in the workflow.
 - No `bulk_id` is `simulated_profiles` or `simulated_cells`.
 - The atlas has the counts layer, the `obs` columns `cell_type_key` and `sample_key`, and, if needed,
   `obsm[latent_key]`. A key column that doesn't look like labels (numeric, with NaN, or with more than 1,000
@@ -200,7 +199,8 @@ is refused.
 - `manifest` → `input_manifest.json`: `{format_version, deconv_version, files: [{role, path, size, sha256}],
   bulks: {<bulk_id>: {n_genes, n_rows, n_samples, samples, platform, gene_map}}, provenance}`; `provenance.keys`
   includes `allow_non_integer` when given. The entries `samplesheet` and `platform_annotations` in `files` are the
-  tables the task wrote, not the user's files.
+  tables the task wrote, not the user's files. A bulk's `gene_map` is the annotation of its platform even when its
+  `gene_id_type` keeps `PREPARE_BULK` from using it.
 - `log` → `.command.err`: the workflow prints the warnings in it with `log.warn`, since Nextflow does not show the
   output of a task that succeeds.
 
@@ -311,22 +311,26 @@ whose provenance is carried over). It is recorded as `provenance.metacells.allow
 Runs once per bulk.
 
 **Inputs**
-- `tuple val(meta), path(counts)`: one bulk table, with an ID column (genes or probes) then sample columns, with
-  **linear** values: raw counts, TPM or non-log intensities. Log-transformed values (for example RMA log2) must be
-  converted back first.
+- `tuple val(meta), path(counts), path(gene_map)`.
+  - `counts`: one bulk table, with an ID column (genes or probes) then sample columns, with **linear** values: raw
+    counts, TPM or non-log intensities. Log-transformed values (for example RMA log2) must be converted back first.
+  - `gene_map` (`[]` if none): for microarrays, a table with columns `probe` and `gene`. It comes from the param
+    `platform_annotations`, a table with columns `platform` and `annotation` (path) that is written once per platform
+    and joined on `meta.platform` (**D9**). A bulk gets the map if its platform is in that table and its `gene_id_type`
+    is `probe` or empty. Any other bulk gets none and must already use the reference's gene IDs: with
+    `gene_id_type` `agi`, for example, an array already mapped to genes can keep its `platform`.
+    The map has one gene per row; `deconv` takes a cell such as `A///B` (common in GEO) as the name of one gene.
+
+  Each is staged in its own directory, so the two files can have the same name.
 - `path reference`: used only for its gene list.
-- `path gene_map` (optional): for microarrays, a table with columns `probe` and `gene`. It comes from the param
-  `platform_annotations`, a table with columns `platform` and `annotation` (path) that is written once per platform
-  and joined on `meta.platform` (**D9**). Bulks whose platform is not in that table get no map and must already use
-  the reference's gene IDs.
-- `val params`: `min_overlap` (minimum fraction of reference genes found in the bulk, default 0.5).
+- `val min_overlap`: minimum fraction of reference genes found in the bulk (default 0.5).
 
 **What it does**
 1. Maps IDs to the reference's gene IDs: probes to genes through `gene_map`, then sums duplicated genes.
 2. Keeps the values as they are. Every method converts to CPM over the shared genes itself.
 3. Fails with code 2 when no gene is shared, below `min_overlap`, on negative values, or when a sample is all 0
    over the shared genes. Values that look log-transformed only warn. The overlap report is still written whenever
-   the overlap can be computed.
+   the overlap can be computed, but it is not published when the task fails; the message gives the same numbers.
 
 A probe mapped to several genes counts for each of them. Every mapped gene is kept, not only the shared ones.
 
@@ -335,10 +339,23 @@ A probe mapped to several genes counts for each of them. Every mapped gene is ke
   `bulk.parquet` in a benchmark).
 - `overlap` → `${meta.id}.overlap.tsv`: one row, with `bulk_id`, `n_genes_input`, `n_genes_mapped`,
   `n_genes_shared`, `fraction_of_reference` and `n_samples`.
+- `log` → `tuple val(meta), path(".command.err")`: the workflow prints its warnings. The values are checked again here,
+  only over the shared genes, so this can warn about a bulk that `VALIDATE_INPUTS` did not (a row outside the
+  reference, such as a spike-in, had hidden it). A bulk whose table `VALIDATE_INPUTS` already warned about is not
+  warned about twice.
 
 **Command** `deconv prepare-bulk --counts … --reference reference/ [--gene-map …] --min-overlap … --out <id>.bulk.parquet --report <id>.overlap.tsv`
 
 The `bulk_id` of the report comes from `--out`, which must end in `.bulk.parquet`.
+
+**Stub** writes a report with only the header and a valid parquet file with no rows and the columns `gene`, `stub_1`
+and `stub_2`. A stub has no Python, so the module holds that file in base64.
+
+**Label** `process_single`.
+
+**Downstream.** The workflow emits the prepared bulks as `bulks` (`[meta, parquet]`) and the ground-truth files as
+`truths` (`[meta, truth]`, only the bulks that have one), which `EVALUATE` joins on `meta`. Only the overlap report is
+published.
 
 ### SIMULATE_BENCHMARKS (#17, optional)
 
@@ -554,7 +571,8 @@ Decided (2026-12-30):
   and `params.json`. A parameter to publish it can be added if reuse across runs becomes common.
 - **D9. Microarray annotations come from a per-platform param**, `platform_annotations` (`platform`, `annotation`),
   joined on the samplesheet's `platform`. It is written once per platform instead of once per bulk, and the
-  samplesheet schema stays as merged.
+  samplesheet schema stays as merged. Refined in #14: a bulk whose `gene_id_type` is neither `probe` nor empty is not
+  mapped.
 - **D10. Graph methods are benchmarked on `simulated_cells` too.** `BUILD_METACELLS` rebuilds the metacells for that
   benchmark's own reference from the cells of its remaining samples. It costs one more metacell build, but every
   method is scored on the same benchmarks.

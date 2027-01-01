@@ -26,6 +26,7 @@ nextflow_workflow {
                 input[4] = []
                 input[5] = []
                 input[6] = []
+                input[7] = 0.5
                 '''
             }
         }
@@ -33,14 +34,14 @@ nextflow_workflow {
         then {
             def data = "${projectDir}/tests/data"
             assert workflow.success
-            assert workflow.out.bulks == [
-                [[id: 'a,1', platform: 'rnaseq', gene_id_type: null, benchmark_kind: null, simulated: false], "$data/bulk_a.tsv".toString(), []],
-                [[id: 'b', platform: null, gene_id_type: 'agi', benchmark_kind: 'truth', simulated: false], "$data/bulk_b.tsv".toString(), "$data/truth_b.tsv".toString()],
-            ]
+            def a = [id: 'a,1', platform: 'rnaseq', gene_id_type: null, benchmark_kind: null, simulated: false]
+            def b = [id: 'b', platform: null, gene_id_type: 'agi', benchmark_kind: 'truth', simulated: false]
+            assert workflow.out.bulks.collectEntries { meta, bulk -> [meta, path(bulk).fileName.toString()] } == [(a): 'a,1.bulk.parquet', (b): 'b.bulk.parquet']
+            assert workflow.out.truths == [[b, "$data/truth_b.tsv".toString()]]
             assert workflow.out.atlas == ["$data/stub_reference.h5ad".toString()]
             assert workflow.out.reference.size() == 1
             assert path(workflow.out.reference[0]).resolve('metadata.json').json.n_samples == 2
-            assert workflow.out.versions.size() == 2
+            assert workflow.out.versions.size() == 3
         }
     }
 
@@ -67,6 +68,7 @@ nextflow_workflow {
                 input[4] = []
                 input[5] = []
                 input[6] = [['ATH1', counts]]
+                input[7] = 0.5
                 '''
             }
         }

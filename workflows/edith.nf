@@ -7,6 +7,7 @@
 
 include { VALIDATE_INPUTS } from '../modules/local/validate_inputs/main'
 include { BUILD_REFERENCE } from '../modules/local/build_reference/main'
+include { PREPARE_BULK } from '../modules/local/prepare_bulk/main'
 
 // The path of a file named inside a table, without symlinks: the one that exists in the container too, where only
 // the declared inputs are mounted.
@@ -15,6 +16,13 @@ def realPath(path) {
         error("${path.toUriString()}: the files listed in a table must be local; download it first")
     }
     path.toRealPath()
+}
+
+// The warnings of deconv in a task's stderr. Nextflow does not show the output of a task that succeeds.
+def deconvWarnings(err) {
+    err.readLines()
+        .findAll { line -> line.contains('UserWarning: ') }
+        .collect { line -> line.replaceFirst(/^.*?UserWarning: /, '') }
 }
 
 workflow EDITH {
@@ -26,6 +34,7 @@ workflow EDITH {
     groups               // path: table cell_type, group; [] if none
     exclude_genes        // path: table with a gene column; [] if none
     platform_annotations // list: [ platform, annotation ] per row (assets/schema_platform_annotations.json); [] if none
+    min_overlap          // number: fraction of the reference's genes that each bulk must have
 
     main:
     annotated_platforms = platform_annotations.collect { platform, _annotation -> platform }
@@ -59,12 +68,9 @@ workflow EDITH {
         reference_options.min_cells,
     )
 
-    // deconv's warnings (e.g. a bulk that looks log-transformed) would otherwise stay in the work directory
-    VALIDATE_INPUTS.out.log.subscribe { err ->
-        err.readLines()
-            .findAll { line -> line.contains('UserWarning: ') }
-            .each { line -> log.warn(line.replaceFirst(/^.*?UserWarning: /, '')) }
-    }
+    // For example, a bulk that looks log-transformed
+    ch_warnings = VALIDATE_INPUTS.out.log.map { err -> deconvWarnings(err) }
+    ch_warnings.subscribe { warnings -> warnings.each { warning -> log.warn(warning) } }
 
     // Later processes take the bulks and the atlas from these two channels, so none starts before the checks pass
     ch_bulks = VALIDATE_INPUTS.out.samplesheet
@@ -89,9 +95,31 @@ workflow EDITH {
         exclude_genes,
     )
 
+    gene_maps = annotations.collectEntries { row -> [row.platform, row.annotation] }
+    PREPARE_BULK(
+        // A bulk that declares other IDs than probes was mapped already
+        ch_bulks.map { meta, counts, _truth ->
+            [meta, counts, meta.gene_id_type in [null, 'probe'] ? gene_maps[meta.platform] ?: [] : []]
+        },
+        BUILD_REFERENCE.out.reference,
+        min_overlap,
+    )
+
+    // prepare-bulk checks the values again, only over the genes shared with the reference. It can find what the first
+    // check could not (a row outside the reference hid it), but usually repeats it: then it is not shown twice.
+    PREPARE_BULK.out.log
+        .join(ch_bulks)
+        .combine(ch_warnings.map { warnings -> [warnings] })
+        .subscribe { meta, err, counts, _truth, shown ->
+            if (!shown.any { warning -> warning.startsWith("${counts}: ") }) {
+                deconvWarnings(err).each { warning -> log.warn("bulk '${meta.id}', in the genes it shares with the reference: ${warning}") }
+            }
+        }
+
     emit:
-    bulks     = ch_bulks // channel: [ meta, counts, truth ] per bulk; truth is [] if none
+    bulks     = PREPARE_BULK.out.bulk // channel: [ meta, parquet ] per bulk, with the reference's gene IDs
+    truths    = ch_bulks.filter { _meta, _counts, truth -> truth }.map { meta, _counts, truth -> [meta, truth] } // channel: [ meta, truth ] per bulk with a benchmark
     atlas     = ch_atlas // value channel: the atlas, once the checks passed
     reference = BUILD_REFERENCE.out.reference // value channel: the built reference (directory)
-    versions  = VALIDATE_INPUTS.out.versions.mix(BUILD_REFERENCE.out.versions)
+    versions  = VALIDATE_INPUTS.out.versions.mix(BUILD_REFERENCE.out.versions, PREPARE_BULK.out.versions.first())
 }

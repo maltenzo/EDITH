@@ -60,6 +60,7 @@ workflow {
         params.groups ? file(params.groups, checkIfExists: true) : [],
         params.exclude_genes ? file(params.exclude_genes, checkIfExists: true) : [],
         platform_annotations,
+        params.min_overlap,
     )
 
     onComplete:
