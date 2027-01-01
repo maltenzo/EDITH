@@ -9,8 +9,8 @@ It orchestrates the [`deconv`](https://github.com/maltenzo/deconv) Python packag
 AnnData atlas, runs every deconvolution method on every bulk dataset in parallel, evaluates the methods on
 benchmarks with known answers, and writes a report with full provenance.
 
-> **Status:** in development. The pipeline checks its inputs (`VALIDATE_INPUTS`) and builds the reference from the
-> atlas (`BUILD_REFERENCE`); no deconvolution yet.
+> **Status:** in development. The pipeline checks its inputs (`VALIDATE_INPUTS`), builds the reference from the
+> atlas (`BUILD_REFERENCE`) and brings each bulk to its gene IDs (`PREPARE_BULK`); no deconvolution yet.
 > See the [roadmap](docs/ROADMAP.md) and the [milestones](https://github.com/maltenzo/EDITH/milestones).
 
 ## Quick check
@@ -45,6 +45,12 @@ The samplesheet (`.csv` or `.tsv`) has one row per bulk dataset: `bulk_id`, `cou
 optionally, `platform`, `gene_id_type`, `benchmark_kind` (`truth`, `expected`, `pairs` or `order`) and `truth` (the
 file that benchmark needs; see [`docs/contracts.md`](docs/contracts.md#ground-truth-files-the-samplesheets-truth-column)).
 Relative paths are resolved against the directory the pipeline is launched from. Listed files must be local.
+
+For microarrays, `--platform_annotations` names a table with one row per platform: `platform`, as written in the
+samplesheet, and `annotation`, a table with columns `probe` and `gene`. Probes of the same gene are summed. Every bulk
+of a listed platform is mapped; the others must already use the gene IDs of the atlas. The run stops if a bulk has
+fewer than half of the reference's genes, which usually means that its IDs are others; change the limit with
+`--min_overlap` (0 to 1).
 
 Every input is checked before any heavy work, and a problem stops the run with a message that says what to
 fix; see [`docs/output.md`](docs/output.md) for what is written.

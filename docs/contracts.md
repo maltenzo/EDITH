@@ -1,7 +1,7 @@
 # Process contracts (draft)
 
 > **Status: draft for review (#6).** Decisions are marked **D1, D2, …** and listed at the end.
-> Implemented so far: `VALIDATE_INPUTS` and `BUILD_REFERENCE`. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
+> Implemented so far: `VALIDATE_INPUTS`, `BUILD_REFERENCE` and `PREPARE_BULK`. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
 
 Every process does one thing: it calls one `deconv` subcommand, reads files and writes files. `WRITE_MANIFESTS`,
 which is bookkeeping, is the one exception. This document fixes what each process receives and produces, so modules
@@ -311,22 +311,24 @@ whose provenance is carried over). It is recorded as `provenance.metacells.allow
 Runs once per bulk.
 
 **Inputs**
-- `tuple val(meta), path(counts)`: one bulk table, with an ID column (genes or probes) then sample columns, with
-  **linear** values: raw counts, TPM or non-log intensities. Log-transformed values (for example RMA log2) must be
-  converted back first.
+- `tuple val(meta), path(counts), path(gene_map)`.
+  - `counts`: one bulk table, with an ID column (genes or probes) then sample columns, with **linear** values: raw
+    counts, TPM or non-log intensities. Log-transformed values (for example RMA log2) must be converted back first.
+  - `gene_map` (`[]` if none): for microarrays, a table with columns `probe` and `gene`. It comes from the param
+    `platform_annotations`, a table with columns `platform` and `annotation` (path) that is written once per platform
+    and joined on `meta.platform` (**D9**). Bulks whose platform is not in that table get no map and must already use
+    the reference's gene IDs.
+
+  Each is staged in its own directory, so the two files can have the same name.
 - `path reference`: used only for its gene list.
-- `path gene_map` (optional): for microarrays, a table with columns `probe` and `gene`. It comes from the param
-  `platform_annotations`, a table with columns `platform` and `annotation` (path) that is written once per platform
-  and joined on `meta.platform` (**D9**). Bulks whose platform is not in that table get no map and must already use
-  the reference's gene IDs.
-- `val params`: `min_overlap` (minimum fraction of reference genes found in the bulk, default 0.5).
+- `val min_overlap`: minimum fraction of reference genes found in the bulk (default 0.5).
 
 **What it does**
 1. Maps IDs to the reference's gene IDs: probes to genes through `gene_map`, then sums duplicated genes.
 2. Keeps the values as they are. Every method converts to CPM over the shared genes itself.
 3. Fails with code 2 when no gene is shared, below `min_overlap`, on negative values, or when a sample is all 0
    over the shared genes. Values that look log-transformed only warn. The overlap report is still written whenever
-   the overlap can be computed.
+   the overlap can be computed, but it is not published when the task fails; the message gives the same numbers.
 
 A probe mapped to several genes counts for each of them. Every mapped gene is kept, not only the shared ones.
 
@@ -335,10 +337,23 @@ A probe mapped to several genes counts for each of them. Every mapped gene is ke
   `bulk.parquet` in a benchmark).
 - `overlap` → `${meta.id}.overlap.tsv`: one row, with `bulk_id`, `n_genes_input`, `n_genes_mapped`,
   `n_genes_shared`, `fraction_of_reference` and `n_samples`.
+- `log` → `tuple val(meta), path(".command.err")`: the workflow prints its warnings. The values are checked again here,
+  only over the shared genes, so this can warn about a bulk that `VALIDATE_INPUTS` did not (a row outside the
+  reference, such as a spike-in, had hidden it). A bulk whose table `VALIDATE_INPUTS` already warned about is not
+  warned about twice.
 
 **Command** `deconv prepare-bulk --counts … --reference reference/ [--gene-map …] --min-overlap … --out <id>.bulk.parquet --report <id>.overlap.tsv`
 
 The `bulk_id` of the report comes from `--out`, which must end in `.bulk.parquet`.
+
+**Stub** writes a report with only the header and a valid parquet file with no rows and the columns `gene`, `stub_1`
+and `stub_2`. A stub has no Python, so the module holds that file in base64.
+
+**Label** `process_single`.
+
+**Downstream.** The workflow emits the prepared bulks as `bulks` (`[meta, parquet]`) and the ground-truth files as
+`truths` (`[meta, truth]`, only the bulks that have one), which `EVALUATE` joins on `meta`. Only the overlap report is
+published.
 
 ### SIMULATE_BENCHMARKS (#17, optional)
 
