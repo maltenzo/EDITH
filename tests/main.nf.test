@@ -136,6 +136,7 @@ nextflow_pipeline {
                 reference            = "atlas/atlas.h5ad"
                 counts_layer         = "X"
                 min_cells            = 250
+                allow_non_integer    = true
                 groups               = "groups/table.tsv"
                 exclude_genes        = "exclude/table.tsv"
                 cells_per_type       = 5
@@ -168,13 +169,36 @@ nextflow_pipeline {
             assert metadata[0].groups == [Cortex: 'outer', Endodermis: 'inner']
             assert metadata[0].exclude == ['G0003']
             assert metadata[0].cpm_over == 'all'
-            assert metadata[0].provenance.subMap(['layer', 'cells_per_type', 'seed']) == [layer: null, cells_per_type: 5, seed: 3]
+            assert metadata[0].provenance.subMap(['layer', 'allow_non_integer', 'cells_per_type', 'seed']) == [layer: null, allow_non_integer: true, cells_per_type: 5, seed: 3]
             assert path("$outputDir/reference").list()*.fileName*.toString() == ['reference_summary.tsv']
             assert path("$outputDir/reference/reference_summary.tsv").readLines().size() == 13
         }
 
         cleanup {
             new File(otherDir).deleteDir()
+        }
+    }
+
+    test("Real run: the counts layer reaches the reference") {
+
+        tag "container"
+
+        setup {
+            makeAtlas(projectDir, launchDir)
+        }
+
+        when {
+            params {
+                reference = "atlas/atlas.h5ad"
+                outdir    = "$outputDir"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def layers = []
+            new File(workDir.toString()).eachFileRecurse { f -> if (f.path.endsWith('/reference/metadata.json')) layers << path(f.path).json.provenance.layer }
+            assert layers == ['counts']
         }
     }
 }

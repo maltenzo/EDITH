@@ -36,6 +36,11 @@ nextflow run . -profile apptainer --input samplesheet.csv --reference atlas.h5ad
 `counts`; give another with `--counts_layer`, or `--counts_layer X` if they are in `.X`. Use `-profile docker` on a
 machine with Docker.
 
+Building the reference asks for 16 GB of memory, and 32 GB if it is retried, and Nextflow refuses a task that asks for
+more than the machine has. On a smaller machine, cap the requests in a file passed with `-c`, for example
+`process.resourceLimits = [memory: 14.GB]`; the atlas must still fit (see
+[`docs/contracts.md`](docs/contracts.md#build_reference-13)).
+
 The samplesheet (`.csv` or `.tsv`) has one row per bulk dataset: `bulk_id`, `counts` (genes × samples table) and,
 optionally, `platform`, `gene_id_type`, `benchmark_kind` (`truth`, `expected`, `pairs` or `order`) and `truth` (the
 file that benchmark needs; see [`docs/contracts.md`](docs/contracts.md#ground-truth-files-the-samplesheets-truth-column)).
