@@ -9,7 +9,7 @@ It orchestrates the [`deconv`](https://github.com/maltenzo/deconv) Python packag
 AnnData atlas, runs every deconvolution method on every bulk dataset in parallel, evaluates the methods on
 benchmarks with known answers, and writes a report with full provenance.
 
-> **Status:** skeleton. The pipeline validates its inputs and runs an empty workflow; no deconvolution yet.
+> **Status:** in development. The pipeline checks its inputs (`VALIDATE_INPUTS`); no deconvolution yet.
 > See the [roadmap](docs/ROADMAP.md) and the [milestones](https://github.com/maltenzo/EDITH/milestones).
 
 ## Quick check
@@ -18,10 +18,30 @@ Requires Nextflow 26.10.9 or later (and Java 17+). On deepthought, follow [`docs
 (install, resource caps, work directory, image cache, cleanup).
 
 ```bash
-nextflow run . -profile test -stub-run   # empty workflow on the tiny inputs in tests/data/
-nextflow run . --help                    # list the parameters
-nf-test test                             # pipeline tests in tests/ (needs nf-test 0.9.5)
+nextflow run . -profile test -stub-run     # every process as a stub, on the tiny inputs in tests/data/
+nextflow run . --help                      # list the parameters
+nf-test test --tag stub                    # tests that need no container (needs nf-test 0.9.5)
+EDITH_TEST_ENGINE=apptainer nf-test test   # all tests, running deconv for real (or docker)
 ```
+
+## Usage
+
+```bash
+nextflow run . -profile apptainer --input samplesheet.csv --reference atlas.h5ad \
+    --cell_type_key cell_type --sample_key sample --outdir results
+```
+
+`--cell_type_key` and `--sample_key` are columns of the atlas's `obs`. The raw counts are read from the layer
+`counts`; give another with `--counts_layer`, or `--counts_layer X` if they are in `.X`. Use `-profile docker` on a
+machine with Docker.
+
+The samplesheet (`.csv` or `.tsv`) has one row per bulk dataset: `bulk_id`, `counts` (genes × samples table) and,
+optionally, `platform`, `gene_id_type`, `benchmark_kind` (`truth`, `expected`, `pairs` or `order`) and `truth` (the
+file that benchmark needs; see [`docs/contracts.md`](docs/contracts.md#ground-truth-files-the-samplesheets-truth-column)).
+Relative paths are resolved against the directory the pipeline is launched from. Listed files must be local.
+
+Every input is checked before any heavy work, and a problem stops the run with a message that says what to
+fix; see [`docs/output.md`](docs/output.md) for what is written.
 
 CI (`.github/workflows/ci.yml`) runs `nextflow lint`, the stub runs and nf-test on every pull request and on `main`,
 with Nextflow and nf-test pinned and checksum-verified (`.github/actions/setup-nextflow`).
@@ -30,21 +50,18 @@ with Nextflow and nf-test pinned and checksum-verified (`.github/actions/setup-n
 
 ```
 main.nf                 entry point: help, parameter and samplesheet validation (nf-schema)
-workflows/edith.nf      the EDITH workflow (empty for now)
+workflows/edith.nf      the EDITH workflow, and its nf-test in workflows/tests/
 subworkflows/local/     subworkflows (none yet)
-modules/local/          processes (none yet)
-conf/                   base.config (resource labels), test, apptainer and deepthought profiles
+modules/local/          one directory per process, with its nf-test
+conf/                   base.config (resource labels), test, apptainer, docker and deepthought profiles
 nextflow_schema.json    pipeline parameters
-assets/schema_input.json  samplesheet columns
-tests/main.nf.test      nf-test pipeline tests (stub run, invalid samplesheet)
+assets/                 columns of the samplesheet and of the platform annotations
+tests/main.nf.test      nf-test pipeline tests
+tests/modules/          synthetic atlas for the tests, made with deconv
 tests/data/             tiny synthetic test inputs
 .github/                CI workflow, Nextflow setup action, issue and PR templates
 docs/                   roadmap, decisions, attribution
 ```
-
-The samplesheet has one row per bulk dataset: `bulk_id`, `counts` (genes × samples table) and, optionally,
-`platform`, `gene_id_type`, `benchmark_kind` (`truth`, `expected`, `pairs` or `order`) and `truth` (the file
-that benchmark needs). The columns are provisional until the input checks land (#12).
 
 ## Planned v1
 

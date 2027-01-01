@@ -1,7 +1,7 @@
 # Process contracts (draft)
 
-> **Status: draft for review (#6).** Decisions are marked **D1, D2, …** and listed at the end. Nothing here is
-> implemented yet. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
+> **Status: draft for review (#6).** Decisions are marked **D1, D2, …** and listed at the end.
+> Implemented so far: `VALIDATE_INPUTS`. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
 
 Every process does one thing: it calls one `deconv` subcommand, reads files and writes files. `WRITE_MANIFESTS`,
 which is bookkeeping, is the one exception. This document fixes what each process receives and produces, so modules
@@ -146,17 +146,20 @@ Checks everything that can be checked before any heavy work. The samplesheet col
 nf-schema in `main.nf`. This process checks what nf-schema can't.
 
 **Inputs**
-- `path samplesheet`: the samplesheet as given.
+- `val samplesheet`: the rows nf-schema read from the samplesheet, with absolute paths. The task writes them to
+  `samplesheet.csv` and validates that file (see "Paths" below).
+- `path files`: every `counts`, `truth` and `annotation` file named in the samplesheet and in `platform_annotations`.
 - `path reference`: the `.h5ad` atlas. Only `obs`, `var`, the names of the layers and `obsm` entries, and a sample
   of the counts matrix are read (with h5py, not `read_h5ad(backed='r')`, which still loads the layers). The sample is
   the first 100,000 stored values of a sparse layer (CSR or CSC) or the first 1,000 rows of a dense one: one h5py
   slice, the matrix is never loaded.
 - `val keys` → `keys.json`: `cell_type_key`, `sample_key`, `counts_layer` (required; `null` means `.X`), and
   optionally `latent_key` (if metacells are needed), `maturity_key` and `allow_non_integer` (a boolean, default
-  `false`; the pipeline writes `params.allow_non_integer` here).
+  `false`; the pipeline writes `params.allow_non_integer` here). `params.counts_layer` is `counts` by default, and
+  `X` (or `null` in a params file) means `.X`, as `--layer X` in `BUILD_REFERENCE`.
 - `path groups` (optional): the `groups` table of `BUILD_REFERENCE`, needed to check `expected` ground truths.
   Without it, an `expected` benchmark only warns.
-- `path platform_annotations` (optional): see `PREPARE_BULK`.
+- `val platform_annotations` (optional): its rows, read by nf-schema like the samplesheet; see `PREPARE_BULK`.
 - `val min_cells`: only used to warn about ground-truth cell types the reference will drop.
 
 **Checks**
@@ -181,20 +184,28 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 - The counts layer looks like counts, on that sample (the same check as `BUILD_REFERENCE`, see "Atlas counts"
   there).
 
-Relative paths in the samplesheet are resolved against `--base-dir`, by default the samplesheet's folder (paths in
-`platform_annotations` against that file's folder). The pipeline passes `--base-dir ${launchDir}`, so relative paths
-mean what they mean on the command line.
+**Paths.** `deconv validate` opens the listed files by path, and a container only sees the files declared as inputs.
+So nf-schema resolves every path once, in `main.nf` (relative ones against the launch directory, as on the command
+line), the workflow replaces symbolic links by their targets, and the process gets both the tables with those paths
+and the files themselves as `files`. Declaring them mounts them, and makes `-resume` notice when one changes. Since
+every path is already absolute, `--base-dir` is not used. The listed files must be local.
 
 **Outputs**
 - `samplesheet` → `samplesheet.validated.csv`: the samplesheet with absolute paths and always the six columns
-  (missing optional ones are added empty).
+  (missing optional ones are added empty). Columns that are not in the samplesheet schema are dropped.
 - `manifest` → `input_manifest.json`: `{format_version, deconv_version, files: [{role, path, size, sha256}],
   bulks: {<bulk_id>: {n_genes, n_rows, n_samples, samples, platform, gene_map}}, provenance}`; `provenance.keys`
-  includes `allow_non_integer` when given.
+  includes `allow_non_integer` when given. The entries `samplesheet` and `platform_annotations` in `files` are the
+  tables the task wrote, not the user's files.
+- `log` → `.command.err`: the workflow prints the warnings in it with `log.warn`, since Nextflow does not show the
+  output of a task that succeeds.
 
-**Command** `deconv validate --samplesheet … --reference <atlas.h5ad> --keys keys.json [--groups …] [--platform-annotations …] --min-cells … --base-dir ${launchDir} --out samplesheet.validated.csv --manifest input_manifest.json`
+**Command** `deconv validate --samplesheet … --reference <atlas.h5ad> --keys keys.json [--groups …] [--platform-annotations …] --min-cells … --out samplesheet.validated.csv --manifest input_manifest.json`
 
-**Stub** copies the samplesheet and writes the minimal manifest above (`bulks.<bulk_id>.n_samples` for each row).
+**Stub** writes the samplesheet and the minimal manifest above (`bulks.<bulk_id>.n_samples` for each row).
+
+**Downstream.** The workflow takes the bulks from the validated samplesheet and passes the atlas on only once the
+manifest exists, so no later process starts before the checks pass.
 
 ### BUILD_REFERENCE (#13)
 

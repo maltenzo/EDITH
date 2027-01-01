@@ -1,6 +1,7 @@
 # Output (draft)
 
-> **Status: draft for review (#6).** The file formats are defined in [`contracts.md`](contracts.md).
+> **Status: draft for review (#6).** The file formats are defined in [`contracts.md`](contracts.md). So far the
+> pipeline writes only `pipeline_info/input_manifest.json` and `pipeline_info/samplesheet.validated.csv`.
 
 Everything EDITH publishes goes under `--outdir`. Intermediate files stay in the Nextflow work directory and are
 not published.
@@ -32,7 +33,7 @@ not published.
     ├── params.json                   every parameter, as resolved
     ├── software_versions.yml         versions of deconv, Python and R per process
     ├── containers.tsv                image and digest per process
-    ├── samplesheet.validated.csv
+    ├── samplesheet.validated.csv     the samplesheet with absolute paths, without symbolic links
     └── report.html, timeline.html, trace.txt, dag.html   Nextflow's own run reports
 ```
 
