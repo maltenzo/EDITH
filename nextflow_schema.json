@@ -143,6 +143,14 @@
           "pattern": "^\\S+\\.(csv|tsv)$",
           "description": "Table with columns platform and annotation: the probe-to-gene table of each microarray platform (CSV or TSV).",
           "help_text": "Each annotation is a table with columns probe and gene. Platforms are those of the samplesheet."
+        },
+        "min_overlap": {
+          "type": "number",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Minimum fraction of the reference's genes that each bulk must have; below it the run stops.",
+          "help_text": "Counted after mapping probes to genes. A low overlap usually means other gene IDs, or a microarray without its annotation. A bulk that shares no gene always stops the run."
         }
       }
     },
