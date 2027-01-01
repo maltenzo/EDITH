@@ -12,7 +12,7 @@
       "bulk_id": {
         "type": "string",
         "pattern": "^[A-Za-z0-9._-]+$",
-        "errorMessage": "bulk_id must be provided and may only contain letters, digits, '.', '_' and '-'",
+        "errorMessage": "bulk_id must be provided and may only contain letters, digits, '.', '_' and '-'; a plain number such as 123 is not accepted",
         "meta": ["id"]
       },
       "counts": {

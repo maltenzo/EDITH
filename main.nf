@@ -34,9 +34,26 @@ workflow {
     log.info(paramsSummaryLog())
 
     ch_samplesheet = channel.fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
-    reference = file(params.reference, checkIfExists: true)
+    platform_annotations = params.platform_annotations
+        ? samplesheetToList(params.platform_annotations, "${projectDir}/assets/schema_platform_annotations.json")
+        : []
+    keys = [
+        cell_type_key: params.cell_type_key,
+        sample_key: params.sample_key,
+        counts_layer: params.counts_layer == 'X' ? null : params.counts_layer,
+        latent_key: params.latent_key,
+        maturity_key: params.maturity_key,
+        allow_non_integer: params.allow_non_integer,
+    ]
 
-    EDITH(ch_samplesheet, reference)
+    EDITH(
+        ch_samplesheet,
+        file(params.reference, checkIfExists: true),
+        keys,
+        params.min_cells,
+        params.groups ? file(params.groups, checkIfExists: true) : [],
+        platform_annotations,
+    )
 
     onComplete:
     log.info(

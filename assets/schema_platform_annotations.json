@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/maltenzo/EDITH/main/assets/schema_platform_annotations.json",
+  "title": "EDITH platform annotations",
+  "description": "One row per microarray platform (provided with --platform_annotations).",
+  "type": "array",
+  "minItems": 1,
+  "uniqueEntries": [
+    "platform"
+  ],
+  "items": {
+    "type": "object",
+    "properties": {
+      "platform": {
+        "type": "string",
+        "pattern": "^\\S+$",
+        "errorMessage": "platform must be provided, without spaces, as written in the samplesheet"
+      },
+      "annotation": {
+        "type": "string",
+        "format": "file-path",
+        "exists": true,
+        "pattern": "^\\S+\\.(tsv|csv|txt)(\\.gz)?$",
+        "errorMessage": "annotation must be an existing table with columns probe and gene and extension .tsv, .csv or .txt (optionally .gz), without spaces"
+      }
+    },
+    "required": [
+      "platform",
+      "annotation"
+    ]
+  }
+}
