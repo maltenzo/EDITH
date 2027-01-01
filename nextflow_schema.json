@@ -97,6 +97,30 @@
           "description": "Table with columns cell_type and group: the tissue group of each cell type.",
           "help_text": "Needed by the benchmarks of kind 'expected', 'pairs' and 'order'."
         },
+        "exclude_genes": {
+          "type": "string",
+          "format": "file-path",
+          "exists": true,
+          "pattern": "^\\S+\\.(tsv|csv|txt)(\\.gz)?$",
+          "description": "Table with a column gene: genes never used as markers.",
+          "help_text": "For example, the genes induced by protoplasting. They stay in the reference."
+        },
+        "cells_per_type": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Cells of each cell type kept in the reference, drawn at random; 0 for none.",
+          "help_text": "Only for methods that need single cells and for benchmarks simulated from cells."
+        },
+        "cpm_over": {
+          "type": "string",
+          "default": "common",
+          "enum": [
+            "common",
+            "all"
+          ],
+          "description": "Genes over which the CPM of each cell type is computed: those shared with the bulk ('common') or all those of the atlas ('all')."
+        },
         "latent_key": {
           "type": "string",
           "description": "Entry of the atlas's obsm with the latent space; only for methods that need metacells."
@@ -125,8 +149,14 @@
     "generic_options": {
       "title": "Generic options",
       "type": "object",
-      "description": "Help and validation.",
+      "description": "Random seed, help and validation.",
       "properties": {
+        "seed": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Seed of the random steps; the same seed gives the same results."
+        },
         "help": {
           "type": [
             "boolean",

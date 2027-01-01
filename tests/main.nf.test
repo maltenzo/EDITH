@@ -11,7 +11,8 @@ def writeInputs = { launchDir, dir2 ->
     def other_counts = write(dir2, 'counts.tsv', bulk(200))
     def other_truth = write(dir2, 'truth.tsv', [['sample', 'group'], ['S1', 'outer'], ['S2', 'inner']])
     write(launchDir, 'data/counts.tsv', bulk(100))
-    write(launchDir, 'groups.tsv', [['cell_type', 'group'], ['Cortex', 'outer'], ['Endodermis', 'inner']])
+    write(launchDir, 'groups/table.tsv', [['cell_type', 'group'], ['Cortex', 'outer'], ['Endodermis', 'inner']])
+    write(launchDir, 'exclude/table.tsv', [['gene'], ['G0003']])
     write(launchDir, 'annotations.tsv', [['platform', 'annotation'], ['ATH1', write(dir2, 'ath1.tsv', [['probe', 'gene'], ['p1', 'G0001']])]])
     write(launchDir, 'samplesheet.tsv', [
         ['bulk_id', 'counts', 'platform', 'benchmark_kind', 'truth'],
@@ -53,9 +54,10 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            assert workflow.trace.tasks()*.name == ['EDITH:VALIDATE_INPUTS']
+            assert workflow.trace.tasks()*.name == ['EDITH:VALIDATE_INPUTS', 'EDITH:BUILD_REFERENCE']
             assert path("$outputDir/pipeline_info/samplesheet.validated.csv").text.contains("${projectDir}/tests/data/bulk_a.tsv")
             assert path("$outputDir/pipeline_info/input_manifest.json").json.bulks.keySet() == ['bulk_a', 'bulk_b'] as Set
+            assert path("$outputDir/reference").list()*.fileName*.toString() == ['reference_summary.tsv']
         }
     }
 
@@ -102,6 +104,23 @@ nextflow_pipeline {
         }
     }
 
+    test("A failed check stops the run before the reference is built") {
+
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"   // the reference is the empty placeholder, which only a stub run accepts
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks()*.name == ['EDITH:VALIDATE_INPUTS']
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('not an .h5ad (HDF5) file')
+        }
+    }
+
     test("Real run: relative paths and files in another directory") {
 
         tag "container"
@@ -116,7 +135,12 @@ nextflow_pipeline {
                 input                = "samplesheet.tsv"
                 reference            = "atlas/atlas.h5ad"
                 counts_layer         = "X"
-                groups               = "groups.tsv"
+                min_cells            = 250
+                groups               = "groups/table.tsv"
+                exclude_genes        = "exclude/table.tsv"
+                cells_per_type       = 5
+                cpm_over             = "all"
+                seed                 = 3
                 platform_annotations = "annotations.tsv"
                 outdir               = "$outputDir"
             }
@@ -134,6 +158,19 @@ nextflow_pipeline {
             assert manifest.bulks['001'].samples == ['S1', 'S2']
             assert manifest.bulks.other.gene_map == "${other}/ath1.tsv".toString()
             assert manifest.provenance.keys.counts_layer == null
+
+            // The built reference is not published: its metadata is in the task's work directory
+            assert workflow.trace.tasks()*.name == ['EDITH:VALIDATE_INPUTS', 'EDITH:BUILD_REFERENCE']
+            def metadata = []
+            new File(workDir.toString()).eachFileRecurse { f -> if (f.path.endsWith('/reference/metadata.json')) metadata << path(f.path).json }
+            assert metadata.size() == 1
+            assert metadata[0].min_cells == 250
+            assert metadata[0].groups == [Cortex: 'outer', Endodermis: 'inner']
+            assert metadata[0].exclude == ['G0003']
+            assert metadata[0].cpm_over == 'all'
+            assert metadata[0].provenance.subMap(['layer', 'cells_per_type', 'seed']) == [layer: null, cells_per_type: 5, seed: 3]
+            assert path("$outputDir/reference").list()*.fileName*.toString() == ['reference_summary.tsv']
+            assert path("$outputDir/reference/reference_summary.tsv").readLines().size() == 13
         }
 
         cleanup {

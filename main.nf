@@ -45,13 +45,20 @@ workflow {
         maturity_key: params.maturity_key,
         allow_non_integer: params.allow_non_integer,
     ]
+    reference_options = [
+        min_cells: params.min_cells,
+        cells_per_type: params.cells_per_type,
+        cpm_over: params.cpm_over,
+        seed: params.seed,
+    ]
 
     EDITH(
         ch_samplesheet,
         file(params.reference, checkIfExists: true),
         keys,
-        params.min_cells,
+        reference_options,
         params.groups ? file(params.groups, checkIfExists: true) : [],
+        params.exclude_genes ? file(params.exclude_genes, checkIfExists: true) : [],
         platform_annotations,
     )
 
