@@ -5,10 +5,7 @@
  * which is what mounts them in the container and makes `-resume` notice when one of them changes.
  */
 
-// A word of a bash command, quoted so that no character in it is special.
-def shellQuote(value) {
-    "'" + value.toString().replace("'", "'\\''") + "'"
-}
+include { shellQuote } from '../functions'
 
 // A bash command that writes `rows` (maps) as a CSV file with these columns. It is a single line, so that the
 // values never affect how Nextflow strips the indentation of the script.
