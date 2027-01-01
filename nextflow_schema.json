@@ -142,7 +142,7 @@
           "exists": true,
           "pattern": "^\\S+\\.(csv|tsv)$",
           "description": "Table with columns platform and annotation: the probe-to-gene table of each microarray platform (CSV or TSV).",
-          "help_text": "Each annotation is a table with columns probe and gene. Platforms are those of the samplesheet."
+          "help_text": "Each annotation is a table with columns probe and gene, one gene per row: split cells with several genes (A///B, common in GEO) first, or those genes are lost. Platforms are those of the samplesheet. Bulks whose gene_id_type is not probe or empty are not mapped."
         },
         "min_overlap": {
           "type": "number",

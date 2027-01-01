@@ -97,7 +97,10 @@ workflow EDITH {
 
     gene_maps = annotations.collectEntries { row -> [row.platform, row.annotation] }
     PREPARE_BULK(
-        ch_bulks.map { meta, counts, _truth -> [meta, counts, gene_maps[meta.platform] ?: []] },
+        // A bulk that declares other IDs than probes was mapped already
+        ch_bulks.map { meta, counts, _truth ->
+            [meta, counts, meta.gene_id_type in [null, 'probe'] ? gene_maps[meta.platform] ?: [] : []]
+        },
         BUILD_REFERENCE.out.reference,
         min_overlap,
     )

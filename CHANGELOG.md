@@ -40,5 +40,5 @@ All notable changes to EDITH are recorded here. The format follows
 - Parameters `exclude_genes`, `cells_per_type`, `cpm_over` and `seed`.
 - Resource label `process_high_memory` (1 CPU, 16 GB) for steps that load the whole atlas.
 - `PREPARE_BULK` (#14): runs `deconv prepare-bulk` on each bulk, with the probe-to-gene table of its platform if there is
-  one, and publishes `bulk/<bulk_id>.overlap.tsv`. Its warnings are printed unless the input checks already gave them.
+  one and its `gene_id_type` is `probe` or empty, and publishes `bulk/<bulk_id>.overlap.tsv`. Its warnings are printed unless the input checks already gave them.
 - Parameter `min_overlap`: the run stops if a bulk has a smaller fraction of the reference's genes.

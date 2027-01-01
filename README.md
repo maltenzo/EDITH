@@ -47,8 +47,10 @@ file that benchmark needs; see [`docs/contracts.md`](docs/contracts.md#ground-tr
 Relative paths are resolved against the directory the pipeline is launched from. Listed files must be local.
 
 For microarrays, `--platform_annotations` names a table with one row per platform: `platform`, as written in the
-samplesheet, and `annotation`, a table with columns `probe` and `gene`. Probes of the same gene are summed. Every bulk
-of a listed platform is mapped; the others must already use the gene IDs of the atlas. The run stops if a bulk has
+samplesheet, and `annotation`, a table with columns `probe` and `gene`. It needs one gene per row: a probe with several
+genes takes several rows, and a cell such as `AT1G01010///AT1G01020`, common in GEO annotations, must be split first or
+those genes are lost without a warning. Probes of the same gene are summed. A bulk is mapped if its platform is listed
+and its `gene_id_type` is `probe` or empty; any other bulk must already use the gene IDs of the atlas. The run stops if a bulk has
 fewer than half of the reference's genes, which usually means that its IDs are others; change the limit with
 `--min_overlap` (0 to 1).
 

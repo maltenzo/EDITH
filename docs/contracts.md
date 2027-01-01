@@ -175,10 +175,9 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
   of an `expected` file is a group defined in `groups`. A typo would otherwise be dropped silently and give a wrong
   metric. `EVALUATE` repeats the check against the built reference (`Benchmark.check_against`), which also warns
   about cell types dropped by `min_cells`.
-- Every bulk whose `platform` is listed in `platform_annotations` gets its annotation file, and that file has the
-  columns `probe` and `gene`. A bulk whose `gene_id_type` is `probe` and whose `platform` is not listed (or that has
-  no table to look in) warns, because it is probably a typo; this check is in the workflow. `probe` is the only value
-  of `gene_id_type` with an effect.
+- The annotation file of every platform listed in `platform_annotations` has the columns `probe` and `gene`. A
+  bulk whose `gene_id_type` is `probe` and whose `platform` is not listed (or that has no table to look in) warns,
+  because it is probably a typo; this check is in the workflow.
 - No `bulk_id` is `simulated_profiles` or `simulated_cells`.
 - The atlas has the counts layer, the `obs` columns `cell_type_key` and `sample_key`, and, if needed,
   `obsm[latent_key]`. A key column that doesn't look like labels (numeric, with NaN, or with more than 1,000
@@ -200,7 +199,8 @@ is refused.
 - `manifest` → `input_manifest.json`: `{format_version, deconv_version, files: [{role, path, size, sha256}],
   bulks: {<bulk_id>: {n_genes, n_rows, n_samples, samples, platform, gene_map}}, provenance}`; `provenance.keys`
   includes `allow_non_integer` when given. The entries `samplesheet` and `platform_annotations` in `files` are the
-  tables the task wrote, not the user's files.
+  tables the task wrote, not the user's files. A bulk's `gene_map` is the annotation of its platform even when its
+  `gene_id_type` keeps `PREPARE_BULK` from using it.
 - `log` → `.command.err`: the workflow prints the warnings in it with `log.warn`, since Nextflow does not show the
   output of a task that succeeds.
 
@@ -316,8 +316,10 @@ Runs once per bulk.
     counts, TPM or non-log intensities. Log-transformed values (for example RMA log2) must be converted back first.
   - `gene_map` (`[]` if none): for microarrays, a table with columns `probe` and `gene`. It comes from the param
     `platform_annotations`, a table with columns `platform` and `annotation` (path) that is written once per platform
-    and joined on `meta.platform` (**D9**). Bulks whose platform is not in that table get no map and must already use
-    the reference's gene IDs.
+    and joined on `meta.platform` (**D9**). A bulk gets the map if its platform is in that table and its `gene_id_type`
+    is `probe` or empty. Any other bulk gets none and must already use the reference's gene IDs: with
+    `gene_id_type` `agi`, for example, an array already mapped to genes can keep its `platform`.
+    The map has one gene per row; `deconv` takes a cell such as `A///B` (common in GEO) as the name of one gene.
 
   Each is staged in its own directory, so the two files can have the same name.
 - `path reference`: used only for its gene list.
@@ -569,7 +571,8 @@ Decided (2026-12-30):
   and `params.json`. A parameter to publish it can be added if reuse across runs becomes common.
 - **D9. Microarray annotations come from a per-platform param**, `platform_annotations` (`platform`, `annotation`),
   joined on the samplesheet's `platform`. It is written once per platform instead of once per bulk, and the
-  samplesheet schema stays as merged.
+  samplesheet schema stays as merged. Refined in #14: a bulk whose `gene_id_type` is neither `probe` nor empty is not
+  mapped.
 - **D10. Graph methods are benchmarked on `simulated_cells` too.** `BUILD_METACELLS` rebuilds the metacells for that
   benchmark's own reference from the cells of its remaining samples. It costs one more metacell build, but every
   method is scored on the same benchmarks.
