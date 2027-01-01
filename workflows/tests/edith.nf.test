@@ -1,0 +1,42 @@
+nextflow_workflow {
+
+    name "EDITH workflow"
+    script "../edith.nf"
+    workflow "EDITH"
+
+    test("The bulks come from the validated samplesheet") {
+
+        tag "stub"
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                '''
+                def data = params.test_data_dir
+                input[0] = channel.of(
+                    [[id: 'a,1', platform: 'rnaseq'], file("${data}/bulk_a.tsv"), []],
+                    [[id: 'b', gene_id_type: 'agi', benchmark_kind: 'truth'], file("${data}/bulk_b.tsv"), file("${data}/truth_b.tsv")],
+                )
+                input[1] = file(params.reference)
+                input[2] = [cell_type_key: 'cell_type', sample_key: 'sample', counts_layer: null]
+                input[3] = 200
+                input[4] = []
+                input[5] = []
+                '''
+            }
+        }
+
+        then {
+            def data = "${projectDir}/tests/data"
+            assert workflow.success
+            assert workflow.out.bulks == [
+                [[id: 'a,1', platform: 'rnaseq', gene_id_type: null, benchmark_kind: null, simulated: false], "$data/bulk_a.tsv".toString(), []],
+                [[id: 'b', platform: null, gene_id_type: 'agi', benchmark_kind: 'truth', simulated: false], "$data/bulk_b.tsv".toString(), "$data/truth_b.tsv".toString()],
+            ]
+            assert workflow.out.reference == ["$data/stub_reference.h5ad".toString()]
+        }
+    }
+}

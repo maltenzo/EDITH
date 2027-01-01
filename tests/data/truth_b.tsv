@@ -1,5 +1,5 @@
 sample	cell_type	fraction
-S1	A	0.6
-S1	B	0.4
-S2	A	0.2
-S2	B	0.8
+S1	Cortex	0.6
+S1	Endodermis	0.4
+S2	Cortex	0.2
+S2	Endodermis	0.8
