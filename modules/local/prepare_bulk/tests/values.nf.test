@@ -1,0 +1,50 @@
+// The values PREPARE_BULK writes, against results worked out by hand from the tables in tests/data/prepare_bulk/ and a
+// reference with the genes G1 to G4.
+nextflow_workflow {
+
+    name "PREPARE_BULK values"
+    script "../../../../tests/modules/prepare_bulk_check.nf"
+    workflow "PREPARE_AND_READ"
+
+    test("An RNA-seq table and a microarray table") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                '''
+                def data = "${params.test_data_dir}/prepare_bulk"
+                input[0] = channel.of(
+                    [[id: '-rnaseq.1'], file("${data}/rnaseq.csv"), []],
+                    [[id: 'microarray'], file("${data}/microarray.tsv"), file("${data}/annotation.tsv")],
+                )
+                input[1] = 0.5
+                '''
+            }
+        }
+
+        then {
+            assert workflow.success
+            def read = { files -> files.collectEntries { f -> [path(f).fileName.toString(), path(f).readLines()*.split('\t')*.toList()] } }
+            def tables = read(workflow.out.tables)
+            def values = { name -> tables[name].drop(1).collect { row -> "${row[0]}: ${row[1]} ${row[2]}".toString() }.toSorted() }
+            def reports = read(workflow.out.overlap)
+            def header = ['bulk_id', 'n_genes_input', 'n_genes_mapped', 'n_genes_shared', 'fraction_of_reference', 'n_samples']
+
+            // G1 is in two rows, which are summed; G9 is not in the reference, and is kept
+            assert tables['-rnaseq.1.tsv'][0] == ['gene', 'S1', 'S2']
+            assert values('-rnaseq.1.tsv') == ['G1: 12.0 3.0', 'G2: 5.0 7.0', 'G9: 100.0 40.0']
+            assert reports['-rnaseq.1.overlap.tsv'] == [header, ['-rnaseq.1', '3', '3', '2', '0.5', '2']]
+
+            // p1 and p2 are G1 (summed), p3 is both G2 and G3, p4 is no gene (dropped), p5 is G9
+            assert tables['microarray.tsv'][0] == ['gene', 'S1', 'S2']
+            assert values('microarray.tsv') == ['G1: 3.75 50.0', 'G2: 8.0 16.0', 'G3: 8.0 16.0', 'G9: 4.0 6.0']
+            assert reports['microarray.overlap.tsv'] == [header, ['microarray', '5', '4', '3', '0.75', '2']]
+
+            assert path(workflow.out.versions[0]).text ==~ /(?s)".*PREPARE_BULK":\n    deconv: \d+\.\d+\.\d+\n    python: 3\.\d+\.\d+\n/
+            assert path("$outputDir/bulk").list()*.fileName*.toString().toSorted() == ['-rnaseq.1.overlap.tsv', 'microarray.overlap.tsv']
+        }
+    }
+}
