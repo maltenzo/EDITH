@@ -1,7 +1,8 @@
 # Output (draft)
 
 > **Status: draft for review (#6).** The file formats are defined in [`contracts.md`](contracts.md). So far the
-> pipeline writes only `pipeline_info/input_manifest.json` and `pipeline_info/samplesheet.validated.csv`.
+> pipeline writes only `pipeline_info/input_manifest.json`, `pipeline_info/samplesheet.validated.csv` and
+> `reference/reference_summary.tsv`.
 
 Everything EDITH publishes goes under `--outdir`. Intermediate files stay in the Nextflow work directory and are
 not published.
@@ -49,4 +50,5 @@ not published.
 To repeat a run you need the files listed in `pipeline_info/input_manifest.json`, together with `params.json` and
 the same EDITH tag. The tag pins the image digests. Two entries of the manifest, `samplesheet` and
 `platform_annotations`, are copies that the task wrote in the work directory, which is not kept. Instead of them, use
-`pipeline_info/samplesheet.validated.csv` as `--input`, and your own `platform_annotations` table.
+`pipeline_info/samplesheet.validated.csv` as `--input`, and your own `platform_annotations` table. The manifest does not
+list the `exclude_genes` table, so keep that one too if you used it.

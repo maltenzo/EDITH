@@ -1,7 +1,7 @@
 # Process contracts (draft)
 
 > **Status: draft for review (#6).** Decisions are marked **D1, D2, …** and listed at the end.
-> Implemented so far: `VALIDATE_INPUTS`. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
+> Implemented so far: `VALIDATE_INPUTS` and `BUILD_REFERENCE`. The `deconv` subcommands are the ones of maltenzo/deconv v0.2.0 (EDITH #7–#10).
 
 Every process does one thing: it calls one `deconv` subcommand, reads files and writes files. `WRITE_MANIFESTS`,
 which is bookkeeping, is the one exception. This document fixes what each process receives and produces, so modules
@@ -214,10 +214,12 @@ manifest exists, so no later process starts before the checks pass.
 ### BUILD_REFERENCE (#13)
 
 **Inputs**
-- `path atlas`: the `.h5ad` atlas.
-- `val params`: `cell_type_key`, `sample_key`, `counts_layer`, `min_cells` (default 200), `cells_per_type` (cells kept
-  per type for methods that need cells; 0 = none), `exclude_genes` (path or null), `groups` (path or null), `cpm_over`
-  (`common` or `all`), `seed`, `allow_non_integer` (default `false`).
+- `path atlas`: the `.h5ad` atlas, staged as a link, never copied.
+- `val options`: a map with `cell_type_key`, `sample_key`, `counts_layer` (`null` for `.X`), `min_cells` (default 200),
+  `cells_per_type` (cells kept per type for methods that need cells; 0 = none, the default), `cpm_over` (`common`, the
+  default, or `all`), `seed` (default 0) and `allow_non_integer` (default `false`).
+- `path groups` and `path exclude_genes` (both optional): each is staged in its own directory, so the two files can
+  have the same name.
 
 **Outputs**
 - `reference` → `reference/`, a directory written by `Reference.save` (#7):
@@ -239,6 +241,9 @@ manifest exists, so no later process starts before the checks pass.
 - `summary` → `reference_summary.tsv`: one row per cell type, with `cell_type`, `n_cells`, `n_samples`,
   `rna_fraction` and `kept` (`true` if it has at least `min_cells` cells).
 
+`VALIDATE_INPUTS` does not read `exclude_genes`, so `input_manifest.json` does not list it; a bad table stops this
+process, which reads it before the atlas.
+
 `exclude_genes` is a table with a `gene` column; `groups` is a table with columns `cell_type` and `group`. In the
 summary, `rna_fraction` is each cell type's share of all the atlas's UMIs.
 
@@ -255,6 +260,13 @@ this is an error and not a warning as for bulks. `provenance.allow_non_integer` 
 `--out` must be a new or empty directory (as for `metacells` and `simulate`).
 
 **Stub** writes the minimal `reference/metadata.json` above and a summary with only the header.
+
+**Label** `process_high_memory`: 1 CPU and 16 GB (32 GB on retry), because the command has one thread. On an atlas of
+127,000 cells × 22,800 genes (9.4 GB file, CSR counts) it takes 3.5 GB, or 5.2 GB with `cells_per_type` 5000. Counts
+stored as CSC or dense are converted to CSR and need about twice the matrix.
+
+**Downstream.** The workflow emits the validated atlas as `atlas` and this reference as `reference`. Both are value
+channels, so any number of later tasks can use them. Only the summary is published (**D8**).
 
 `cpm_over` belongs here, because it is an attribute of the `Reference`, not of a bulk (**D4**).
 

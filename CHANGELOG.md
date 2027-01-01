@@ -35,3 +35,7 @@ All notable changes to EDITH are recorded here. The format follows
 - Profile `docker`.
 - nf-test for the module, the workflow and a real pipeline run on a synthetic atlas made by the tests;
   `EDITH_TEST_ENGINE` names the container engine, and CI runs them with Docker.
+- `BUILD_REFERENCE` (#13): runs `deconv build-reference` on the atlas once the input checks pass, and publishes
+  `reference/reference_summary.tsv`. The built reference is not published.
+- Parameters `exclude_genes`, `cells_per_type`, `cpm_over` and `seed`.
+- Resource label `process_high_memory` (1 CPU, 16 GB) for steps that load the whole atlas.

@@ -9,7 +9,8 @@ It orchestrates the [`deconv`](https://github.com/maltenzo/deconv) Python packag
 AnnData atlas, runs every deconvolution method on every bulk dataset in parallel, evaluates the methods on
 benchmarks with known answers, and writes a report with full provenance.
 
-> **Status:** in development. The pipeline checks its inputs (`VALIDATE_INPUTS`); no deconvolution yet.
+> **Status:** in development. The pipeline checks its inputs (`VALIDATE_INPUTS`) and builds the reference from the
+> atlas (`BUILD_REFERENCE`); no deconvolution yet.
 > See the [roadmap](docs/ROADMAP.md) and the [milestones](https://github.com/maltenzo/EDITH/milestones).
 
 ## Quick check
@@ -52,12 +53,12 @@ with Nextflow and nf-test pinned and checksum-verified (`.github/actions/setup-n
 main.nf                 entry point: help, parameter and samplesheet validation (nf-schema)
 workflows/edith.nf      the EDITH workflow, and its nf-test in workflows/tests/
 subworkflows/local/     subworkflows (none yet)
-modules/local/          one directory per process, with its nf-test
+modules/local/          one directory per process, with its nf-test; functions.nf has the functions they share
 conf/                   base.config (resource labels), test, apptainer, docker and deepthought profiles
 nextflow_schema.json    pipeline parameters
 assets/                 columns of the samplesheet and of the platform annotations
 tests/main.nf.test      nf-test pipeline tests
-tests/modules/          synthetic atlas for the tests, made with deconv
+tests/modules/          helpers for the tests: a synthetic atlas made with deconv, checks in Python
 tests/data/             tiny synthetic test inputs
 .github/                CI workflow, Nextflow setup action, issue and PR templates
 docs/                   roadmap, decisions, attribution
