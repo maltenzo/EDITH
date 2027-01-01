@@ -26,7 +26,7 @@ jobs:
         run: nextflow lint .
       - name: Every profile's configuration parses
         run: |
-          for profile in test apptainer deepthought test,deepthought,apptainer; do
+          for profile in test apptainer docker deepthought test,docker test,deepthought,apptainer; do
             echo "::group::nextflow config -profile $profile"
             nextflow config -profile "$profile" .
             echo "::endgroup::"
@@ -61,11 +61,24 @@ jobs:
   nf-test:
     name: nf-test
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: ./.github/actions/setup-nextflow
         with:
           nf-test-version: '0.9.5'
+      # Stub tests and the tests that run deconv in its image; the synthetic atlas is made by the tests.
       - name: nf-test
+        env:
+          EDITH_TEST_ENGINE: docker
         run: nf-test test --ci
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: nf-test-logs
+          path: |
+            .nf-test/tests/*/meta/
+            .nf-test/tests/*/work/**/.command.*
+          include-hidden-files: true
+          retention-days: 7
