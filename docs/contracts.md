@@ -176,7 +176,9 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
   metric. `EVALUATE` repeats the check against the built reference (`Benchmark.check_against`), which also warns
   about cell types dropped by `min_cells`.
 - Every bulk whose `platform` is listed in `platform_annotations` gets its annotation file, and that file has the
-  columns `probe` and `gene`.
+  columns `probe` and `gene`. A bulk whose `gene_id_type` is `probe` and whose `platform` is not listed (or that has
+  no table to look in) warns, because it is probably a typo; this check is in the workflow. `probe` is the only value
+  of `gene_id_type` with an effect.
 - No `bulk_id` is `simulated_profiles` or `simulated_cells`.
 - The atlas has the counts layer, the `obs` columns `cell_type_key` and `sample_key`, and, if needed,
   `obsm[latent_key]`. A key column that doesn't look like labels (numeric, with NaN, or with more than 1,000
@@ -188,7 +190,9 @@ nf-schema in `main.nf`. This process checks what nf-schema can't.
 So nf-schema resolves every path once, in `main.nf` (relative ones against the launch directory, as on the command
 line), the workflow replaces symbolic links by their targets, and the process gets both the tables with those paths
 and the files themselves as `files`. Declaring them mounts them, and makes `-resume` notice when one changes. Since
-every path is already absolute, `--base-dir` is not used. The listed files must be local.
+every path is already absolute, `--base-dir` is not used. The listed files must be local. Because links are replaced,
+the extension that sets a table's separator is that of the link's target: `a.csv` linking to a file without extension
+is refused.
 
 **Outputs**
 - `samplesheet` → `samplesheet.validated.csv`: the samplesheet with absolute paths and always the six columns

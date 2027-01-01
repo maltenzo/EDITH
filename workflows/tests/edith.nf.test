@@ -39,4 +39,39 @@ nextflow_workflow {
             assert workflow.out.reference == ["$data/stub_reference.h5ad".toString()]
         }
     }
+
+    test("A bulk with probe IDs and no annotation for its platform warns") {
+
+        tag "stub"
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                '''
+                def counts = file("${params.test_data_dir}/bulk_a.tsv")
+                input[0] = channel.of(
+                    [[id: 'typo', platform: 'ATH-1', gene_id_type: 'probe'], counts, []],
+                    [[id: 'listed', platform: 'ATH1', gene_id_type: 'probe'], counts, []],
+                    [[id: 'rnaseq', platform: 'rnaseq', gene_id_type: 'agi'], counts, []],
+                )
+                input[1] = file(params.reference)
+                input[2] = [cell_type_key: 'cell_type', sample_key: 'sample', counts_layer: null]
+                input[3] = 200
+                input[4] = []
+                input[5] = [['ATH1', counts]]
+                '''
+            }
+        }
+
+        then {
+            assert workflow.success
+            // The log, not stdout: Nextflow does not print warnings when an AI agent runs it
+            def warnings = new File("$metaDir/nextflow.log").readLines().findAll { line -> line.contains('has probe IDs') }
+            assert warnings.size() == 1
+            assert warnings[0].contains("bulk 'typo' has probe IDs, but its platform (ATH-1) is not in --platform_annotations")
+        }
+    }
 }

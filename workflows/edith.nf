@@ -26,9 +26,15 @@ workflow EDITH {
     platform_annotations // list: [ platform, annotation ] per row (assets/schema_platform_annotations.json); [] if none
 
     main:
+    annotated_platforms = platform_annotations.collect { platform, _annotation -> platform }
+
     // One element with every row: the files are checked in one task
     ch_rows = ch_samplesheet
         .map { meta, counts, truth ->
+            // Probably a mistyped platform. Only a warning: the atlas could use probe IDs too
+            if (meta.gene_id_type == 'probe' && !(meta.platform in annotated_platforms)) {
+                log.warn("bulk '${meta.id}' has probe IDs, but its platform (${meta.platform ?: 'none'}) is not in --platform_annotations: its probes will not be mapped to genes")
+            }
             [
                 bulk_id: meta.id,
                 counts: realPath(counts),
