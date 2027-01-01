@@ -1,6 +1,7 @@
 # Output (draft)
 
-> **Status: draft for review (#6).** The file formats are defined in [`contracts.md`](contracts.md).
+> **Status: draft for review (#6).** The file formats are defined in [`contracts.md`](contracts.md). So far the
+> pipeline writes only `pipeline_info/input_manifest.json` and `pipeline_info/samplesheet.validated.csv`.
 
 Everything EDITH publishes goes under `--outdir`. Intermediate files stay in the Nextflow work directory and are
 not published.
@@ -28,11 +29,11 @@ not published.
 ├── report/
 │   └── edith_report.html             self-contained summary of all of the above
 └── pipeline_info/
-    ├── input_manifest.json           every input file with its size and SHA-256
+    ├── input_manifest.json           the atlas and every table used, with size and SHA-256 (see below)
     ├── params.json                   every parameter, as resolved
     ├── software_versions.yml         versions of deconv, Python and R per process
     ├── containers.tsv                image and digest per process
-    ├── samplesheet.validated.csv
+    ├── samplesheet.validated.csv     the samplesheet with absolute paths, without symbolic links
     └── report.html, timeline.html, trace.txt, dag.html   Nextflow's own run reports
 ```
 
@@ -46,4 +47,6 @@ not published.
 - **Metacell weights** (`<bulk_id>.<method>.weights.parquet`). They are an internal input to `EVALUATE`.
 
 To repeat a run you need the files listed in `pipeline_info/input_manifest.json`, together with `params.json` and
-the same EDITH tag. The tag pins the image digests.
+the same EDITH tag. The tag pins the image digests. Two entries of the manifest, `samplesheet` and
+`platform_annotations`, are copies that the task wrote in the work directory, which is not kept. Instead of them, use
+`pipeline_info/samplesheet.validated.csv` as `--input`, and your own `platform_annotations` table.

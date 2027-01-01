@@ -1,3 +1,40 @@
+// Files for the tests that run deconv for real, written where the pipeline is launched from and in a directory that
+// shares no parent with it, so that only what the process declares is visible in the container.
+def writeInputs = { launchDir, dir2 ->
+    def write = { dir, name, lines ->
+        def f = new File(dir.toString(), name)
+        f.parentFile.mkdirs()
+        f.text = lines*.join('\t').join('\n') + '\n'
+        f.path
+    }
+    def bulk = { n -> [['gene', 'S1', 'S2'], ['G0001', n, 30], ['G0002', 4, 50]] }
+    def other_counts = write(dir2, 'counts.tsv', bulk(200))
+    def other_truth = write(dir2, 'truth.tsv', [['sample', 'group'], ['S1', 'outer'], ['S2', 'inner']])
+    write(launchDir, 'data/counts.tsv', bulk(100))
+    write(launchDir, 'groups.tsv', [['cell_type', 'group'], ['Cortex', 'outer'], ['Endodermis', 'inner']])
+    write(launchDir, 'annotations.tsv', [['platform', 'annotation'], ['ATH1', write(dir2, 'ath1.tsv', [['probe', 'gene'], ['p1', 'G0001']])]])
+    write(launchDir, 'samplesheet.tsv', [
+        ['bulk_id', 'counts', 'platform', 'benchmark_kind', 'truth'],
+        ['001', 'data/counts.tsv', '', '', ''],
+        ['other', other_counts, 'ATH1', 'expected', other_truth],
+    ])
+}
+
+def otherDir = "${System.getenv('TMPDIR') ?: '/tmp'}/edith-nf-test-${ProcessHandle.current().pid()}".toString()
+
+// nf-test's run() is not available to pipeline tests, so the atlas is made with a nextflow run of its own
+def makeAtlas = { projectDir, launchDir ->
+    def command = [
+        'nextflow', '-q', 'run', "${projectDir}/tests/modules/synthetic_atlas.nf", '-c', "${projectDir}/nextflow.config",
+        '-profile', "test,${System.getenv('EDITH_TEST_ENGINE')}", '--outdir', "${launchDir}/atlas", '-work-dir', "${launchDir}/atlas/work",
+    ]*.toString()
+    def dir = new File("${launchDir}/atlas")
+    dir.mkdirs()
+    def run = new ProcessBuilder(command).directory(dir).redirectErrorStream(true).start()
+    def output = run.inputStream.text
+    assert run.waitFor() == 0 : output
+}
+
 nextflow_pipeline {
 
     name "EDITH pipeline"
@@ -5,6 +42,7 @@ nextflow_pipeline {
 
     test("Stub run with the test samplesheet") {
 
+        tag "stub"
         options "-stub-run"
 
         when {
@@ -15,12 +53,15 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            assert workflow.trace.tasks().size() == 0  // empty workflow: validation only, no processes yet
+            assert workflow.trace.tasks()*.name == ['EDITH:VALIDATE_INPUTS']
+            assert path("$outputDir/pipeline_info/samplesheet.validated.csv").text.contains("${projectDir}/tests/data/bulk_a.tsv")
+            assert path("$outputDir/pipeline_info/input_manifest.json").json.bulks.keySet() == ['bulk_a', 'bulk_b'] as Set
         }
     }
 
-    test("An invalid samplesheet is rejected") {
+    test("An invalid samplesheet is rejected before any task") {
 
+        tag "stub"
         options "-stub-run"
 
         when {
@@ -32,9 +73,71 @@ nextflow_pipeline {
 
         then {
             assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
             def log = (workflow.stdout + workflow.stderr).join('\n')
             assert log.contains('Validation of samplesheet failed')
-            assert log.contains('Detected duplicate entries')
+            assert log.contains('counts must be an existing table')                 // missing file
+            assert log.contains('Detected duplicate entries')                       // duplicate bulk_id
+            assert log.contains("benchmark_kind must be empty or one of 'truth'")   // unknown benchmark_kind
+            assert log.contains('Entry 3: Object does not have some of the required properties [truth]')
+        }
+    }
+
+    test("A missing platform annotation is rejected before any task") {
+
+        tag "stub"
+        options "-stub-run"
+
+        when {
+            params {
+                platform_annotations = "${projectDir}/tests/data/annotations_invalid.csv"
+                outdir               = "$outputDir"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('annotation must be an existing table')
+        }
+    }
+
+    test("Real run: relative paths and files in another directory") {
+
+        tag "container"
+
+        setup {
+            makeAtlas(projectDir, launchDir)
+            writeInputs(launchDir, otherDir)
+        }
+
+        when {
+            params {
+                input                = "samplesheet.tsv"
+                reference            = "atlas/atlas.h5ad"
+                counts_layer         = "X"
+                groups               = "groups.tsv"
+                platform_annotations = "annotations.tsv"
+                outdir               = "$outputDir"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def other = new File(otherDir).canonicalPath
+            assert path("$outputDir/pipeline_info/samplesheet.validated.csv").readLines() == [
+                'bulk_id,counts,platform,gene_id_type,benchmark_kind,truth',
+                "001,${new File(launchDir.toString()).canonicalPath}/data/counts.tsv,,,,",
+                "other,${other}/counts.tsv,ATH1,,expected,${other}/truth.tsv",
+            ]*.toString()
+            def manifest = path("$outputDir/pipeline_info/input_manifest.json").json
+            assert manifest.bulks['001'].samples == ['S1', 'S2']
+            assert manifest.bulks.other.gene_map == "${other}/ath1.tsv".toString()
+            assert manifest.provenance.keys.counts_layer == null
+        }
+
+        cleanup {
+            new File(otherDir).deleteDir()
         }
     }
 }

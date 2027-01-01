@@ -53,6 +53,75 @@
         }
       }
     },
+    "reference_options": {
+      "title": "Reference atlas options",
+      "type": "object",
+      "description": "How to read the single-cell atlas.",
+      "required": [
+        "cell_type_key",
+        "sample_key"
+      ],
+      "properties": {
+        "cell_type_key": {
+          "type": "string",
+          "description": "Column of the atlas's obs with the cell type."
+        },
+        "sample_key": {
+          "type": "string",
+          "description": "Column of the atlas's obs with the sample."
+        },
+        "counts_layer": {
+          "type": "string",
+          "default": "counts",
+          "description": "Layer of the atlas with the raw counts; 'X' for .X.",
+          "help_text": "Many atlases keep log-normalised values in .X and the counts in a layer. In a params file, null also means .X."
+        },
+        "allow_non_integer": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept a counts layer that looks log-normalised (small values, some not integers).",
+          "help_text": "Only for the ambient-corrected counts of a shallow atlas. Without it such a layer stops the run."
+        },
+        "min_cells": {
+          "type": "integer",
+          "default": 200,
+          "minimum": 1,
+          "description": "Cell types with fewer cells than this are dropped from the reference.",
+          "help_text": "The input checks only use it to warn about ground-truth cell types that will be dropped."
+        },
+        "groups": {
+          "type": "string",
+          "format": "file-path",
+          "exists": true,
+          "pattern": "^\\S+\\.(tsv|csv|txt)(\\.gz)?$",
+          "description": "Table with columns cell_type and group: the tissue group of each cell type.",
+          "help_text": "Needed by the benchmarks of kind 'expected', 'pairs' and 'order'."
+        },
+        "latent_key": {
+          "type": "string",
+          "description": "Entry of the atlas's obsm with the latent space; only for methods that need metacells."
+        },
+        "maturity_key": {
+          "type": "string",
+          "description": "Column of the atlas's obs with the maturity of each cell; only for metacells."
+        }
+      }
+    },
+    "bulk_options": {
+      "title": "Bulk options",
+      "type": "object",
+      "description": "How to read the bulk datasets.",
+      "properties": {
+        "platform_annotations": {
+          "type": "string",
+          "format": "file-path",
+          "exists": true,
+          "pattern": "^\\S+\\.(csv|tsv)$",
+          "description": "Table with columns platform and annotation: the probe-to-gene table of each microarray platform (CSV or TSV).",
+          "help_text": "Each annotation is a table with columns probe and gene. Platforms are those of the samplesheet."
+        }
+      }
+    },
     "generic_options": {
       "title": "Generic options",
       "type": "object",
@@ -91,6 +160,12 @@
   "allOf": [
     {
       "$ref": "#/$defs/input_output_options"
+    },
+    {
+      "$ref": "#/$defs/reference_options"
+    },
+    {
+      "$ref": "#/$defs/bulk_options"
     },
     {
       "$ref": "#/$defs/generic_options"

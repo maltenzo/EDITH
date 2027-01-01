@@ -6,12 +6,21 @@ Tiny synthetic inputs for `-profile test`. No real data.
 |---|---|
 | `samplesheet.csv` | Valid samplesheet with two bulk datasets; paths use `${params.test_data_dir}`, set by `conf/test.config`. |
 | `samplesheet_invalid.csv` | Samplesheet that must fail validation (bad ID, missing file, unknown `benchmark_kind`, missing `truth`, duplicate ID). |
+| `annotations_invalid.csv` | Platform annotations table that lists a missing file. |
 | `bulk_a.tsv`, `bulk_b.tsv` | Genes × samples count tables (3 genes, 2 samples). |
-| `truth_b.tsv` | Known fractions for `bulk_b` (`benchmark_kind = truth`). |
-| `stub_reference.h5ad` | **Empty placeholder**, only so `--reference` passes the existence check in stub runs. It is not a valid AnnData file; it will be replaced by a synthetic atlas from `deconv.synthetic`. |
+| `truth_b.tsv` | Known fractions for `bulk_b` (`benchmark_kind = truth`), with cell types of the synthetic atlas. |
+| `truth_typo.tsv` | The same with a misspelt cell type, which must fail. |
+| `stub_reference.h5ad` | **Empty placeholder**, only so `--reference` passes the existence check in stub runs. It is not a valid AnnData file. |
 
 Check that a bad samplesheet fails:
 
 ```bash
 nextflow run . -profile test -stub-run --input tests/data/samplesheet_invalid.csv
+```
+
+Real runs need a real atlas. The tests make a synthetic one; to make it by hand (or with `docker`):
+
+```bash
+nextflow run tests/modules/synthetic_atlas.nf -c nextflow.config -profile apptainer --outdir synthetic
+nextflow run . -profile test,apptainer --reference synthetic/atlas.h5ad
 ```

@@ -1,0 +1,182 @@
+// Inputs of a valid run; each failure test changes one with `params.change`. What nf-schema catches before the process
+// runs is tested in tests/main.nf.test.
+def inputs = '''
+    def data = params.test_data_dir
+    def change = params.change
+    def truth = file("${data}/${change.truth ?: 'truth_b.tsv'}")
+    def annotations = change.annotation ? [[platform: 'ATH1', annotation: file("${data}/${change.annotation}")]] : []
+    input[0] = [
+        [bulk_id: 'bulk_a', counts: file("${data}/bulk_a.tsv"), platform: 'rnaseq', gene_id_type: null, benchmark_kind: null, truth: null],
+        [bulk_id: change.bulk_id ?: 'bulk_b', counts: file("${data}/bulk_b.tsv"), platform: 'ATH1', gene_id_type: 'agi', benchmark_kind: 'truth', truth: truth],
+    ]
+    input[1] = [file("${data}/bulk_a.tsv"), file("${data}/bulk_b.tsv"), truth] + annotations*.annotation
+    input[2] = SYNTHETIC_ATLAS.out.atlas
+    input[3] = [cell_type_key: 'cell_type', sample_key: 'sample', counts_layer: 'counts', latent_key: null] + (change.keys ?: [:])
+    input[4] = []
+    input[5] = annotations
+    input[6] = 200
+'''
+
+nextflow_process {
+
+    name "VALIDATE_INPUTS"
+    script "../main.nf"
+    process "VALIDATE_INPUTS"
+
+    setup {
+        run("SYNTHETIC_ATLAS") {
+            script "../../../../tests/modules/synthetic_atlas.nf"
+        }
+    }
+
+    test("Valid inputs") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [:]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.success
+            def sheet = path(process.out.samplesheet[0]).readLines()
+            assert sheet == [
+                'bulk_id,counts,platform,gene_id_type,benchmark_kind,truth',
+                "bulk_a,${projectDir}/tests/data/bulk_a.tsv,rnaseq,,,",
+                "bulk_b,${projectDir}/tests/data/bulk_b.tsv,ATH1,agi,truth,${projectDir}/tests/data/truth_b.tsv",
+            ]*.toString()
+            def manifest = path(process.out.manifest[0]).json
+            assert manifest.bulks.bulk_a.samples == ['S1', 'S2']
+            assert manifest.files*.role == ['samplesheet', 'atlas', 'counts:bulk_a', 'counts:bulk_b', 'truth:bulk_b']
+            assert manifest.files.every { it.sha256 ==~ /[0-9a-f]{64}/ }
+            assert path(process.out.versions[0]).text ==~ /(?s)"VALIDATE_INPUTS":\n    deconv: \d+\.\d+\.\d+\n    python: 3\.\d+\.\d+\n/
+            assert path("$outputDir/pipeline_info").list()*.fileName*.toString().sort() == ['input_manifest.json', 'samplesheet.validated.csv']
+        }
+    }
+
+    test("Fails: the atlas lacks the counts layer") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [keys: [counts_layer: 'raw']]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("the atlas has no layer 'raw'; layers: ['counts']")
+        }
+    }
+
+    test("Fails: the atlas lacks the cell type key") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [keys: [cell_type_key: 'celltype']]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("obs has no column(s) ['celltype']")
+        }
+    }
+
+    test("Fails: the atlas lacks the sample key") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [keys: [sample_key: 'batch']]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("obs has no column(s) ['batch']")
+        }
+    }
+
+    test("Fails: a ground-truth cell type is not in the atlas") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [truth: 'truth_typo.tsv']
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("bulk 'bulk_b': ")
+            assert (process.stdout + process.stderr).join('\n').contains("'Cortx'")
+        }
+    }
+
+    test("Fails: a bulk_id reserved for a simulated benchmark") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [bulk_id: 'simulated_cells']
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("'simulated_cells' is reserved for a simulated benchmark")
+        }
+    }
+
+    test("Fails: a platform annotation without the probe column") {
+        tag "container"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [annotation: 'bulk_a.tsv']
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.failed
+            assert (process.stdout + process.stderr).join('\n').contains("annotation of platform 'ATH1' needs the columns ['probe', 'gene']")
+        }
+    }
+
+    test("Stub") {
+        tag "stub"
+        options "-stub-run"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                change = [:]
+            }
+            process { inputs }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.samplesheet[0]).readLines().size() == 3
+            assert path(process.out.manifest[0]).json == [bulks: [bulk_a: [n_samples: 2], bulk_b: [n_samples: 2]]]
+            assert path(process.out.versions[0]).text.contains('deconv: stub')
+        }
+    }
+}
