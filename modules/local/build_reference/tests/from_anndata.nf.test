@@ -1,0 +1,114 @@
+// What BUILD_REFERENCE writes is exactly what Reference.from_anndata gives in Python. The process under test is the
+// comparison, which fails if anything differs; BUILD_REFERENCE runs before it, with the same options and tables.
+nextflow_process {
+
+    name "BUILD_REFERENCE matches Reference.from_anndata"
+    script "../../../../tests/modules/reference_check.nf"
+    process "COMPARE_REFERENCE"
+
+    setup {
+        run("SYNTHETIC_ATLAS") {
+            script "../../../../tests/modules/synthetic_atlas.nf"
+        }
+    }
+
+    test("No option at its default") {
+        tag "container"
+
+        setup {
+            run("UNUSUAL_ATLAS") {
+                script "../../../../tests/modules/reference_check.nf"
+                process {
+                    '''
+                    input[0] = SYNTHETIC_ATLAS.out.atlas
+                    '''
+                }
+            }
+            run("BUILD_REFERENCE") {
+                script "../main.nf"
+                process {
+                    '''
+                    input[0] = UNUSUAL_ATLAS.out.atlas
+                    input[1] = params.reference_options
+                    input[2] = UNUSUAL_ATLAS.out.groups
+                    input[3] = UNUSUAL_ATLAS.out.exclude_genes
+                    '''
+                }
+            }
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                // Each of these changes the result on UNUSUAL_ATLAS, so one that is not passed makes the test fail
+                reference_options = [
+                    cell_type_key: 'the "cell" type\'s $HOME',
+                    sample_key: '-sample id',
+                    counts_layer: 'ambient "corrected" counts',
+                    allow_non_integer: true,
+                    min_cells: 150,
+                    cells_per_type: 20,
+                    cpm_over: 'all',
+                    seed: 7,
+                ]
+            }
+            process {
+                '''
+                input[0] = BUILD_REFERENCE.out.reference
+                input[1] = UNUSUAL_ATLAS.out.atlas
+                input[2] = params.reference_options
+                input[3] = UNUSUAL_ATLAS.out.groups
+                input[4] = UNUSUAL_ATLAS.out.exclude_genes
+                '''
+            }
+        }
+
+        then {
+            assert process.success
+            def compared = path(process.out.compared[0]).readLines()
+            assert compared.containsAll(['by_sample values', 'n_cells', 'umis values', 'cells X'])
+        }
+    }
+
+    test("Defaults: counts in .X, no cells, no tables") {
+        tag "container"
+
+        setup {
+            run("BUILD_REFERENCE") {
+                script "../main.nf"
+                process {
+                    '''
+                    input[0] = SYNTHETIC_ATLAS.out.atlas
+                    input[1] = params.reference_options
+                    input[2] = []
+                    input[3] = []
+                    '''
+                }
+            }
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                reference_options = [
+                    cell_type_key: 'cell_type', sample_key: 'sample', counts_layer: null, allow_non_integer: false,
+                    min_cells: 200, cells_per_type: 0, cpm_over: 'common', seed: 0,
+                ]
+            }
+            process {
+                '''
+                input[0] = BUILD_REFERENCE.out.reference
+                input[1] = SYNTHETIC_ATLAS.out.atlas
+                input[2] = params.reference_options
+                input[3] = []
+                input[4] = []
+                '''
+            }
+        }
+
+        then {
+            assert process.success
+            assert !('cells X' in path(process.out.compared[0]).readLines())
+        }
+    }
+}
