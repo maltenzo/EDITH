@@ -96,7 +96,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
    combinations up front instead of failing.
 10. **Benchmarks as files.** A `Benchmark` can be written/read from disk (bulk + ground-truth table + kind), so
     `EVALUATE` can run per benchmark.
-11. **Release and image.** Tag `deconv v0.2.0`; build the image from `container/deconv.def` (or a Dockerfile)
+11. **Release and image.** Tag `deconv v0.2.0`; build the image from `container/Dockerfile`
     in CI; publish to ghcr.io; record the digest. *Done when:* `apptainer exec docker://ghcr.io/...@sha256:...
     deconv --version` works on deepthought.
 
@@ -121,7 +121,7 @@ Labels: `decision`, `deconv-package` (work in the `deconv` repo), `infra`, `modu
 18. **[module] EVALUATE** — per benchmark, metrics by kind; summary table.
 19. **[module] BUILD_METACELLS** — needs latent embedding key (`obsm`), `cells_per_metacell`, `seed`; enables
     `MetacellGraph` / `NeighborSamples(level='metacells')`.
-20. **[module] BayesPrism** — R in the same image (already in `deconv.def`); check runtime/memory on deepthought;
+20. **[module] BayesPrism** — R in the same image (already in the deconv image); check runtime/memory on deepthought;
     `process_high` label.
 21. **[module] PLOT + REPORT** — root cross-section per sample (only when `params.organism == 'arabidopsis'`);
     HTML report with fractions, metrics and failed methods.
