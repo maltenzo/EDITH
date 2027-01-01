@@ -200,7 +200,7 @@ nextflow_pipeline {
 
             // One warning per bulk: what the input checks already said is not repeated. Read from the log, since
             // Nextflow does not print warnings when an AI agent runs it
-            def warnings = new File("$metaDir/nextflow.log").readLines().findAll { line -> line.contains('looks log-transformed') }
+            def warnings = new File("$metaDir/nextflow.log").readLines().findAll { line -> line.contains(' WARN ') && line.contains('looks log-transformed') }
             assert warnings.size() == 2
             assert warnings.any { line -> line.contains("/data/chip2.tsv: every value is <= 30") }
             assert warnings.any { line -> line.contains("bulk '001', in the genes it shares with the reference: ") }
