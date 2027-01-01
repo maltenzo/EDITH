@@ -29,7 +29,7 @@ not published.
 ├── report/
 │   └── edith_report.html             self-contained summary of all of the above
 └── pipeline_info/
-    ├── input_manifest.json           every input file with its size and SHA-256
+    ├── input_manifest.json           the atlas and every table used, with size and SHA-256 (see below)
     ├── params.json                   every parameter, as resolved
     ├── software_versions.yml         versions of deconv, Python and R per process
     ├── containers.tsv                image and digest per process
@@ -47,4 +47,6 @@ not published.
 - **Metacell weights** (`<bulk_id>.<method>.weights.parquet`). They are an internal input to `EVALUATE`.
 
 To repeat a run you need the files listed in `pipeline_info/input_manifest.json`, together with `params.json` and
-the same EDITH tag. The tag pins the image digests.
+the same EDITH tag. The tag pins the image digests. Two entries of the manifest, `samplesheet` and
+`platform_annotations`, are copies that the task wrote in the work directory, which is not kept. Instead of them, use
+`pipeline_info/samplesheet.validated.csv` as `--input`, and your own `platform_annotations` table.
