@@ -70,7 +70,7 @@ nextflow_process {
 
         then {
             assert process.failed
-            assert process.stdout.toString().contains("the atlas has no layer 'raw'; layers: ['counts']")
+            assert (process.stdout + process.stderr).join('\n').contains("the atlas has no layer 'raw'; layers: ['counts']")
         }
     }
 
@@ -87,7 +87,7 @@ nextflow_process {
 
         then {
             assert process.failed
-            assert process.stdout.toString().contains("obs has no column(s) ['celltype']")
+            assert (process.stdout + process.stderr).join('\n').contains("obs has no column(s) ['celltype']")
         }
     }
 
@@ -104,7 +104,7 @@ nextflow_process {
 
         then {
             assert process.failed
-            assert process.stdout.toString().contains("obs has no column(s) ['batch']")
+            assert (process.stdout + process.stderr).join('\n').contains("obs has no column(s) ['batch']")
         }
     }
 
@@ -121,8 +121,8 @@ nextflow_process {
 
         then {
             assert process.failed
-            assert process.stdout.toString().contains("bulk 'bulk_b': ")
-            assert process.stdout.toString().contains("'Cortx'")
+            assert (process.stdout + process.stderr).join('\n').contains("bulk 'bulk_b': ")
+            assert (process.stdout + process.stderr).join('\n').contains("'Cortx'")
         }
     }
 
@@ -139,7 +139,7 @@ nextflow_process {
 
         then {
             assert process.failed
-            assert process.stdout.toString().contains("'simulated_cells' is reserved for a simulated benchmark")
+            assert (process.stdout + process.stderr).join('\n').contains("'simulated_cells' is reserved for a simulated benchmark")
         }
     }
 
@@ -156,7 +156,7 @@ nextflow_process {
 
         then {
             assert process.failed
-            assert process.stdout.toString().contains("annotation of platform 'ATH1' needs the columns ['probe', 'gene']")
+            assert (process.stdout + process.stderr).join('\n').contains("annotation of platform 'ATH1' needs the columns ['probe', 'gene']")
         }
     }
 
